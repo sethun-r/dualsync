@@ -124,7 +124,5 @@ results show the algorithm is right; your calibration with the clicks is what co
   `v1.0.0` publishes it as a Release.
 
 ## Credits
-
-Audio access uses [NAudio](https://github.com/naudio/NAudio) (MIT licence) by Mark Heath. DualSync's own code has no licence file yet:
-add one (for example MIT, via GitHub's "Add file -> Create new file -> LICENSE" template picker) before sharing the repository publicly.
+T4X
 
