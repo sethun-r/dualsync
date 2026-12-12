@@ -1,0 +1,49 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write   # needed to attach the exe to a release when a v* tag is pushed
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # Transport / sync self-test (no sound card needed). Timing-based, so a failure here is reported but does not block the build.
+      - name: Self-test
+        continue-on-error: true
+        run: dotnet run --project tests/DualSync.SelfTest -c Release
+
+      - name: Build DualSync.exe (self-contained, single file)
+        run: >
+          dotnet publish src/DualSync.Gui/DualSync.Gui.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -p:DebugType=None -p:DebugSymbols=false -o publish
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DualSync-win-x64
+          path: publish/DualSync.exe
+
+      - name: Attach to release (tags starting with v)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ github.ref_name }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # the release was created in the website: just add the exe to it
+            gh release upload "${{ github.ref_name }}" publish/DualSync.exe --clobber
+          } else {
+            gh release create "${{ github.ref_name }}" publish/DualSync.exe --title "DualSync ${{ github.ref_name }}" --generate-notes
+          }

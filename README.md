@@ -1,18 +1,19 @@
 # DualSync
 
+**1.2.2-preview.1** includes the Settings layout and repaint changes. See [CURRENT_STATE.md](CURRENT_STATE.md) for the changes, verification results and Windows checklist.
+
 Play the same Windows audio on two laptops at once, in step. The **host** laptop captures whatever it plays (WASAPI loopback,
 no virtual cable needed for the basic mode) and sends it over your network or a direct Ethernet cable; the **client** laptop
 plays it. Each laptop can play the full stereo sound, only the Left or Right channel, or a Mono mix.
 
 ## Get DualSync (do this on BOTH laptops)
 
-**Option A - ready-made exe.** On this repository's **Releases** page (or the latest successful run under the **Actions** tab ->
-artifact `DualSync-win-x64`) download `DualSync.exe` and double-click it. It is built automatically by GitHub from this source. It is
-portable (no shortcuts or uninstaller) and unsigned, so Windows SmartScreen shows "Windows protected your PC": **More info -> Run anyway**.
+**Option A - portable preview.** Download the `DualSync-win-x64` artifact from a successful [Windows build](https://github.com/sethun-r/dualsync/actions/workflows/build.yml) on `main`. Exit any running DualSync instance from the system tray. Extract the Windows x64 portable archive into a separate folder and open `DualSync.exe`. This unsigned build includes the runtime and uses the same settings as the installed app. Check the version at the bottom of Settings.
 
-**Option B - installer that builds it on your PC** (adds Start menu + desktop shortcuts and an uninstall entry):
+**Option B - build and install on your PC.** This adds Start menu and desktop shortcuts and an uninstall entry.
+
 1. **Code -> Download ZIP** on GitHub (or `git clone`), then right-click the ZIP -> **Extract All...** (do not run files from inside the ZIP).
-2. Double-click **`Install-DualSync.bat`** (SmartScreen: More info -> Run anyway).
+2. Double-click **`Install-DualSync.bat`** in the extracted source folder.
 3. Wait a few minutes. It needs internet once: it fetches the .NET 8 SDK if missing (about 200 MB, no admin rights) and the NAudio
    library, builds DualSync, installs it to `%LOCALAPPDATA%\Programs\DualSync`, and offers the firewall rule (one administrator prompt).
    If the build fails the installer prints the error.
@@ -22,7 +23,7 @@ portable (no shortcuts or uninstaller) and unsigned, so Windows SmartScreen show
 * Both laptops measure the difference between their clocks (a small ping/pong 8 times a second, like NTP).
 * Every captured sample is stamped with the host's clock. Each laptop plays that sample exactly **Sync delay** milliseconds later
   (e.g. 60 ms), on its own clock, taking its own sound card's output latency into account. A tiny speed correction (under 0.4 %,
-  inaudible) absorbs clock drift. So both laptops emit the same sample at the same real moment.
+  inaudible) absorbs clock drift. Actual alignment depends on both audio devices and calibration.
 * The **Sync delay** is what makes it robust: packets have that long to arrive. On a cable 40 ms is plenty; on Wi-Fi use 90-160 ms.
 
 ## Two ways to run the host
@@ -31,7 +32,7 @@ portable (no shortcuts or uninstaller) and unsigned, so Windows SmartScreen show
 |---|---|---|
 | This PC's own sound | plays normally, immediately | played by DualSync with the same delay as the client |
 | Needs | nothing | free virtual cable driver (VB-CABLE) |
-| Sync delay | small (about 40-60 ms): it should roughly match this PC's own output delay, so you calibrate it by ear (below) | any value (e.g. 100-160 ms), laptops are in step exactly |
+| Sync delay | small (cable profile about 40 ms): it should roughly match this PC's own output delay, so you calibrate it by ear (below) | both laptops target the same delay (e.g. 100–160 ms) |
 | Left/Right on THIS PC | use Windows' own Balance (button in the app) | done by DualSync |
 | Video | stays in step | audio lags video by the delay (VLC has an audio-delay setting; browsers do not) |
 
@@ -41,12 +42,50 @@ under *Play on*. (Never the same device for both - the app refuses, it would fee
 
 ## Using a direct Ethernet cable (recommended)
 
-1. Plug one cable between the two laptops (a normal cable works; modern network cards auto-detect). Keep Wi-Fi on if you like.
-2. Wait up to a minute: Windows gives each laptop a `169.254.x.x` address by itself.
-3. In DualSync: on the host the Host page lists the addresses, the cable one is marked **<- direct cable**. On the client press
-   **Discover hosts** (or type that address) and Connect. DualSync's firewall rule covers this link (it allows your local subnet on
-   any network type; a direct cable counts as a "public" network in Windows).
-4. Set the Sync delay preset **Ethernet cable 40**. The cable removes Wi-Fi jitter, so this is the lowest-delay setup.
+1. Plug one cable between the two laptops (a normal cable works; modern network cards auto-detect). Keep Wi-Fi on for internet.
+2. DualSync can use an IPv6 link-local address (`fe80::`) while Windows assigns a `169.254.x.x` IPv4 address. Leave Internet Connection Sharing and Mobile Hotspot off for a dedicated audio cable.
+3. **DualSync notices the cable while it is open.** The Host and Client pages show **Connected by cable (Ethernet, 169.254.x.x)**, and
+   the sidebar shows "Direct cable". While the cable is still getting its address it says "Cable plugged in - Windows is assigning an
+   address". Unplug it and the app goes back to **Wireless** by itself.
+4. **Two delay profiles:** the host keeps one sync delay for the cable (default 40 ms) and one for wireless (default 100 ms). In
+   *Connection type -> Automatic* (default) it switches between them the moment the cable is plugged in or removed, and tells the client.
+   You can force either profile. The delay box always edits the profile that is active ("Delay (cable)" / "Delay (wireless)").
+5. **Automatic connection.** When a cable appears while DualSync is open (or was already plugged in when it started), a laptop that is
+   not streaming looks for a DualSync host on the cable every few seconds for two minutes (the host may start streaming a little
+   later) and **connects by itself** when it finds exactly one. Turn that off in Settings -> "Connect automatically when a host is found
+   on a direct cable". The other laptop only has to press Start Streaming. A client shows "Cable not connected - plug it in" if the
+   cable is pulled, and reconnects by itself when it is back.
+6. The firewall rule covers this link (your local subnet only, any network type; Windows calls a direct cable a "public" network).
+
+A cable into a **router** (Ethernet with a gateway) is shown as "Wired network" and uses the wireless profile, because the other laptop
+may still be on Wi-Fi. Virtual adapters (WSL, Hyper-V, VPN, VirtualBox, hotspot) are ignored.
+
+## Automatic lowest safe delay
+
+The minimum delay is not zero: sound has to be captured, sent, and be at the sound card one buffer before it is heard, so the floor is
+about *the client's sound-card latency + the network (well under 1 ms on a cable) + one 10 ms callback + a small safety margin*, typically
+30-50 ms in shared mode. DualSync finds that floor by itself: every second each client reports its **headroom** (the spare audio it had
+beyond what the sound card needed, minimum over the last few seconds) and any late/lost packets, and the host
+
+* raises the delay by 8 ms at once if a packet is late/lost or headroom drops below 6 ms,
+* lowers it (by half the surplus, 2-10 ms, at most once every 12 s) while headroom stays above 22 ms,
+* and remembers the result for the next start.
+
+With the cable option ("Also delay this PC's own sound") it can lower the delay to the true floor. In direct mode (this PC's own sound is
+not delayed) it only ever **raises** the delay, never below the value you set, because lowering it would play the other laptop before
+this laptop's own un-delayed sound. A smaller **Device buffer** (Settings, default 20 ms) lowers the floor; there is no compression, so no
+codec delay is added. Turn it off with the checkbox on the Host page.
+
+## Network safety
+
+DualSync reads adapter information to show link status and uses UDP port 47800 by default.
+It leaves adapter settings, IP addresses, DNS, DHCP, routes and Windows sharing settings alone.
+The installer or Settings page can request a local-subnet firewall rule with your approval.
+The self-test scans the source and scripts for common commands that change networking.
+
+A warning for `192.168.137.1` means Windows Internet Connection Sharing or Mobile Hotspot may be active.
+Use **Settings → Copy diagnostics** to review the adapter names and addresses before changing anything.
+Sharing is optional for other uses and unnecessary for a dedicated DualSync cable.
 
 ## Left / Right / Mono
 
@@ -81,6 +120,7 @@ Everything is saved automatically to `%APPDATA%\DualSync`. Closing the window ke
 * **No host found:** start streaming on the host first; same network; use the cable address; run Settings -> Allow through Windows
   Firewall on the host; or type the address.
 * **Lost / late / underruns climb on the client:** raise the Sync delay on the host (cable 40-60, Wi-Fi 90-160).
+* **Internet stopped working / an adapter has 192.168.137.1:** see [Network safety](#network-safety) to check for Windows sharing.
 * **Client says "Syncing clocks" for long:** the link is dropping packets; check cable/Wi-Fi.
 * **Host meter empty while audio plays:** the app plays to a different device than Windows' default, or uses exclusive mode.
 * **Crackling:** raise Device buffer (Settings) or the Sync delay; close CPU-heavy programs.
@@ -101,28 +141,18 @@ tests\DualSync.SelfTest\    self-test, no sound card needed: dotnet run --projec
 Transport: UDP, 5 ms packets (992 bytes), 16-bit 48 kHz stereo (~1.6 Mbit/s per client), several clients supported, automatic
 reconnect, discovery by UDP broadcast. No encryption: use trusted networks.
 
-## What is verified, and what is not
+## Preview checks
 
-Verified in my Linux sandbox (**68/68 self-test checks**), including:
-* clock-offset estimation against simulated networks (random 0.8-4.8 ms path delays, spikes, 100 ppm drift, clock steps): error under 1.5 ms;
-* scheduled playout against a simulated host, network and sound card (clocks off by +-100 ppm): every click heard within 0.2 ms of schedule;
-* lost and very late packets, instant re-alignment when the calibration changes, Left/Right/Mono mapping;
-* **two virtual laptops over real UDP** with different clocks (7.65 s apart) and different sound-card latencies: clicks left both within 0.05 ms;
-* the earlier transport tests (wire format, conversion, loss/reordering, reconnect, discovery) and settings/engine logic;
-* the window was compiled and rendered (screenshots reviewed) with Mono WinForms; the audio layer was compiled against NAudio 2.2.1's source.
+All four projects built in Release, and the Windows x64 portable publish succeeded. A separate runner recorded 104 passing self-test checks, including IPv6 loopback. Two checks required access to the local network adapter list, which was unavailable. The standard runner stops at the first such exception in this environment.
 
-**Not verified (needs real Windows audio hardware and your network):** actual WASAPI capture and playback, the exact output
-latency NAudio reports (read via reflection, with a fallback estimate), how your sound cards, Bluetooth or speaker DSP add delay,
-real Wi-Fi/cable behaviour, the installer scripts, building with the real Windows SDK, tray and high-DPI behaviour. The simulated
-results show the algorithm is right; your calibration with the clicks is what confirms the actual sound.
+Settings, navigation and scrolling passed simulated layout checks at 100%, 125%, 150% and 200%. Native Windows DPI changes, physical audio synchronization, the tray and installation still need testing. See [the Windows checklist](CURRENT_STATE.md) for details.
 
 ## Developing
 
 * Needs the .NET 8 SDK. `dotnet run --project tests/DualSync.SelfTest -c Release` runs the self-test (any OS, no sound card).
 * `scripts\build.ps1` builds everything; `scripts\publish-portable.ps1` makes `dist\DualSync.exe`.
-* GitHub Actions (`.github/workflows/build.yml`) runs the self-test and builds `DualSync.exe` on every push; pushing a tag such as
-  `v1.0.0` publishes it as a Release.
+* GitHub Actions (`.github/workflows/build.yml`) runs the self-test and builds `DualSync.exe` for pushes to `main` and pull requests. Tags beginning with `v` trigger a release build.
 
 ## Credits
-T4X
 
+DualSync by **T4X**. Windows audio uses [NAudio](https://github.com/naudio/NAudio) by Mark Heath (MIT licence).

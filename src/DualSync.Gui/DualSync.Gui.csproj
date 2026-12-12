@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>DualSync</AssemblyName>
+    <RootNamespace>DualSync.Gui</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Version>1.2.2-preview.1</Version>
+    <Product>DualSync</Product>
+    <Company>DualSync</Company>
+    <Description>Play the same Windows audio on two laptops</Description>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CA1416;SYSLIB1054;WFO1000</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DualSync.Audio\DualSync.Audio.csproj" />
+    <ProjectReference Include="..\DualSync.Core\DualSync.Core.csproj" />
+  </ItemGroup>
+</Project>
