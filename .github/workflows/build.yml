@@ -47,3 +47,18 @@ jobs:
           } else {
             gh release create "${{ github.ref_name }}" publish/DualSync.exe --title "DualSync ${{ github.ref_name }}" --generate-notes
           }
+
+      # Publish the initial v1.2.2 release at this exact main commit. Other versions retain the tag flow above.
+      - name: Publish DualSync v1.2.2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release DualSync v1.2.2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $exe = 'publish/DualSync.exe'
+          $version = (Get-Item $exe).VersionInfo.ProductVersion
+          if ($version -ne '1.2.2') { throw "Unexpected product version $version" }
+          $notes = 'docs/releases/v1.2.2.md'
+          $checksum = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content -LiteralPath $notes -Value "`n**DualSync.exe SHA-256**`n`n    $checksum"
+          gh release create v1.2.2 $exe --target $env:GITHUB_SHA --title 'DualSync v1.2.2' --latest --notes-file $notes

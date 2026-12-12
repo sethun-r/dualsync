@@ -1,8 +1,8 @@
-# DualSync 1.2.2-preview.1
+# DualSync 1.2.2
 
 **Windows x64 · 12 December 2026**
 
-This preview addresses overlapping text in Settings at higher display scales. The main remaining check is to repeat the scroll and resize test on Windows at the original display scale.
+This release addresses overlapping text in Settings at higher display scales. The main remaining check is to repeat the scroll and resize test on Windows at the original display scale.
 
 ## What changed
 
@@ -11,11 +11,15 @@ This preview addresses overlapping text in Settings at higher display scales. Th
 | `src/DualSync.Gui/MainForm.cs` | Builds the controls before applying DPI scaling. Fits the window to the active monitor, gives the logo its own space and scrolls the Host, Client and Settings pages independently of their content height. |
 | Settings | Aligns all five numeric inputs with their captions. Help text wraps within the space left beside each input. All six Behaviour checkboxes keep their existing settings and handlers. The version appears at the bottom. |
 | `src/DualSync.Gui/Theme.cs` | Custom checkboxes repaint the full background, measure and draw captions with matching wrapping rules, scale the tick and use the standard checkbox keyboard behaviour. Labels and buttons adapt to available space. |
-| Version | `DualSync.Gui.csproj` and the installer display version identify this preview. No installation steps changed. |
+| Version | `DualSync.Gui.csproj` and the installer display version show version 1.2.2. No installation steps changed. |
 
 The UI changes preserve the 1.2.1 audio engine, UDP protocol, settings format and Core self-tests.
 
-## Local verification
+## Verification
+
+The [Windows build](https://github.com/sethun-r/dualsync/actions/runs/49005171264) of the same application code passed all 106 self-test checks, including IPv4 and IPv6 loopback and adapter enumeration. Each release build has its own [workflow log](https://github.com/sethun-r/dualsync/actions/workflows/build.yml).
+
+### Local checks
 
 | Check | Result and limits |
 | --- | --- |
@@ -29,13 +33,13 @@ Physical two-laptop playback, the Windows installer and the native tray still ne
 
 ## Windows acceptance check
 
-1. Exit the running copy from the tray. Closing the window can leave it running, and the single-instance lock would bring that copy back. Extract the portable ZIP into a separate folder and start `DualSync.exe`. The preview uses the existing settings and log in `%APPDATA%\DualSync`. If it starts minimized, open its tray icon.
-2. Confirm **1.2.2-preview.1** at the bottom of Settings. At the original display scale, scroll up and down repeatedly, resize the window, and switch between all four pages. All six Behaviour captions should remain legible, with no repeated letters, missing lines or text from other controls. Check all three Tools buttons and the five numeric inputs.
+1. Exit the running copy from the tray. Closing the window can leave it running, and the single-instance lock would bring that copy back. Download `DualSync.exe` from [Releases](https://github.com/sethun-r/dualsync/releases/tag/v1.2.2) and start it. DualSync uses the existing settings and log in `%APPDATA%\DualSync`. If it starts minimized, open its tray icon.
+2. Confirm **1.2.2** at the bottom of Settings. At the original display scale, scroll up and down repeatedly, resize the window, and switch between all four pages. All six Behaviour captions should remain legible, with no repeated letters, missing lines or text from other controls. Check all three Tools buttons and the five numeric inputs.
 3. With streaming stopped, use Tab and Space on **Clock-synchronized playback**. Each press should toggle once. Restore the original value. If another monitor is available, move the open window between displays with different scaling and repeat the scroll check.
 4. Run the standard self-test from the source folder on a machine with adapter access. Check the final count and any skipped tests. CI allows this step to fail without stopping the publish job.
 5. On two Windows laptops, start **Host → Test signal → Clicks**, then **Start Streaming**. On the other laptop, use **Client → Discover hosts → Connect**. Check for one audible click per second after fine adjustment. Record the device names, output latency, headroom, lost and late packets, and underruns. Repeat over Wi-Fi and direct Ethernet. Test device changes and reconnect separately.
 
-If the visual problem returns, capture the full window, Windows display scale, text size, screen resolution and whether it followed scrolling, a resize or a monitor move. The preview can be closed from the tray to return to the previous executable.
+If the visual problem returns, capture the full window, Windows display scale, text size, screen resolution and whether it followed scrolling, a resize or a monitor move. To switch back, exit DualSync from the tray before starting the previous executable.
 
 ## Developer map
 

@@ -9,7 +9,8 @@
     <AssemblyName>DualSync</AssemblyName>
     <RootNamespace>DualSync.Gui</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.2.2-preview.1</Version>
+    <Version>1.2.2</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>DualSync</Product>
     <Company>DualSync</Company>
     <Description>Play the same Windows audio on two laptops</Description>

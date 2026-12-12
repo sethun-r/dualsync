@@ -1,6 +1,6 @@
 # DualSync
 
-**1.2.2-preview.1** includes the Settings layout and repaint changes. See [CURRENT_STATE.md](CURRENT_STATE.md) for the changes, verification results and Windows checklist.
+**[Download DualSync v1.2.2 for Windows x64](https://github.com/sethun-r/dualsync/releases/download/v1.2.2/DualSync.exe)** · [Release notes](https://github.com/sethun-r/dualsync/releases/tag/v1.2.2) · [Testing checklist](CURRENT_STATE.md)
 
 Play the same Windows audio on two laptops at once, in step. The **host** laptop captures whatever it plays (WASAPI loopback,
 no virtual cable needed for the basic mode) and sends it over your network or a direct Ethernet cable; the **client** laptop
@@ -8,9 +8,13 @@ plays it. Each laptop can play the full stereo sound, only the Left or Right cha
 
 ## Get DualSync (do this on BOTH laptops)
 
-**Option A - portable preview.** Download the `DualSync-win-x64` artifact from a successful [Windows build](https://github.com/sethun-r/dualsync/actions/workflows/build.yml) on `main`. Exit any running DualSync instance from the system tray. Extract the Windows x64 portable archive into a separate folder and open `DualSync.exe`. This unsigned build includes the runtime and uses the same settings as the installed app. Check the version at the bottom of Settings.
+**Option A — portable Windows app**
 
-**Option B - build and install on your PC.** This adds Start menu and desktop shortcuts and an uninstall entry.
+1. Download [DualSync.exe](https://github.com/sethun-r/dualsync/releases/latest/download/DualSync.exe) on both laptops. The unsigned executable includes the .NET runtime.
+2. If DualSync is already running, right-click its system tray icon and choose **Exit**. Closing the window can leave the old version running.
+3. Open `DualSync.exe`. It uses your existing settings. Check the version at the bottom of **Settings**.
+
+**Option B — build with the installer for shortcuts and an uninstall entry**
 
 1. **Code -> Download ZIP** on GitHub (or `git clone`), then right-click the ZIP -> **Extract All...** (do not run files from inside the ZIP).
 2. Double-click **`Install-DualSync.bat`** in the extracted source folder.
@@ -141,11 +145,9 @@ tests\DualSync.SelfTest\    self-test, no sound card needed: dotnet run --projec
 Transport: UDP, 5 ms packets (992 bytes), 16-bit 48 kHz stereo (~1.6 Mbit/s per client), several clients supported, automatic
 reconnect, discovery by UDP broadcast. No encryption: use trusted networks.
 
-## Preview checks
+## Verification
 
-All four projects built in Release, and the Windows x64 portable publish succeeded. A separate runner recorded 104 passing self-test checks, including IPv6 loopback. Two checks required access to the local network adapter list, which was unavailable. The standard runner stops at the first such exception in this environment.
-
-Settings, navigation and scrolling passed simulated layout checks at 100%, 125%, 150% and 200%. Native Windows DPI changes, physical audio synchronization, the tray and installation still need testing. See [the Windows checklist](CURRENT_STATE.md) for details.
+The [Windows build of the 1.2.2 code](https://github.com/sethun-r/dualsync/actions/runs/49005171264) passed all 106 self-test checks. Settings, navigation and scrolling passed simulated layout checks at 100%, 125%, 150% and 200%. Native Windows DPI changes, physical audio synchronization, the tray and installation still need confirmation. See the [Windows checklist](CURRENT_STATE.md).
 
 ## Developing
 
