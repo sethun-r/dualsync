@@ -87,6 +87,9 @@ public sealed class AudioPlayer : IDisposable
     int _restartPending;
 
     public string DeviceName { get; private set; } = "";
+    public string EndpointId { get; private set; } = "";
+    public bool RequireSelectedDevice { get; init; }
+    public event Action<string>? EndpointOpened;
     public event Action<string>? Log;
 
     readonly string? _deviceId;
@@ -121,7 +124,11 @@ public sealed class AudioPlayer : IDisposable
         try
         {
             _device = AudioDevices.Open(_enumerator, _deviceId, msg => Log?.Invoke(msg));
+            if (RequireSelectedDevice && _device.ID != _deviceId)
+                throw new InvalidOperationException("The selected audio device disconnected. Reconnect it or choose a different device.");
             DeviceName = _device.FriendlyName;
+            EndpointId = _device.ID;
+            EndpointOpened?.Invoke(EndpointId);
             var o = new WasapiOut(_device, AudioClientShareMode.Shared, true, _latencyMs);
             o.PlaybackStopped += OnStopped;
             o.Init(_provider);

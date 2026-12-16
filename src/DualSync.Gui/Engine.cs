@@ -18,7 +18,7 @@ namespace DualSync.Gui
     /// Start/Stop can take a second or two (threads are joined), so the window calls them on a background task.
     /// The status getters never take the long-held lock, so the window never freezes while a session is stopping.
     /// </summary>
-    public sealed class Engine : IEngine
+    public sealed partial class Engine : IEngine
     {
         readonly object _gate = new object();
 
@@ -119,7 +119,8 @@ namespace DualSync.Gui
                 host.SuggestedClientRole = Complement(role);
                 host.ClientConnected += n => AppLog.Write("client connected: " + n);
                 host.ClientDisconnected += n => AppLog.Write("client disconnected: " + n);
-                host.Start();
+                try { host.Start(); }
+                catch { host.Dispose(); ReleaseTimerResolution(); throw; }
                 _host = host;
                 _mode = AppMode.Host;
                 _toneMode = testTone;
@@ -135,13 +136,14 @@ namespace DualSync.Gui
                         if (capId == outId)
                             throw new InvalidOperationException("Capture and playback are the same device, which would create a feedback loop.\r\nChoose the virtual cable as the capture device and your real speakers as the playback device (Host page).");
                         var po = new SyncPlayout { DelayMs = delay, Mode = role };
+                        ApplyDrift(po, s);
                         po.SetOffset(true, 0);
                         _hostPo = po;
                         host.LocalSink = (in AudioHeader h, ReadOnlySpan<short> pcm) => po.Push(h, pcm);
-                        var hp = new AudioPlayer(po, s.DeviceBufferMs, s.OutputDeviceId);
+                        var hp = new AudioPlayer(po, s.DeviceBufferMs, outId) { RequireSelectedDevice = true };
+                        _hostPlayer = hp;
                         hp.Log += m => AppLog.Write(m);
                         hp.Start();
-                        _hostPlayer = hp;
                         AppLog.Write("host plays locally on '" + hp.DeviceName + "' as " + role + " (" + hp.LatencyText + ")");
                     }
 
@@ -153,10 +155,11 @@ namespace DualSync.Gui
                     }
                     else
                     {
-                        var cap = new LoopbackCapture(host, s.CaptureMs, s.HostPlaysLocally ? s.CaptureDeviceId : "");
+                        var cap = new LoopbackCapture(host, s.CaptureMs, s.HostPlaysLocally ? ResolveId(s.CaptureDeviceId) : "")
+                            { RequireSelectedDevice = s.HostPlaysLocally };
+                        _capture = cap;
                         cap.Log += m => AppLog.Write(m);
                         cap.Start();
-                        _capture = cap;
                         var w = new DefaultDeviceWatcher();
                         w.DefaultRenderDeviceChanged += () => { AppLog.Write("default playback device changed"); cap.RequestRestart(); };
                         _watcher = w;
@@ -195,7 +198,7 @@ namespace DualSync.Gui
             {
                 var host = _host;
                 var tuner = _tuner;
-                if (host == null || tuner == null) return;
+                if (host == null || tuner == null || _measuring) return;
                 double worst = double.NaN;
                 long bad = 0;
                 bool any = false;
@@ -262,7 +265,8 @@ namespace DualSync.Gui
                 JitterBuffer jb = null;
                 if (s.SyncEnabled)
                 {
-                    po = new SyncPlayout { DelayMs = LinkProfile.Delay(s, GetLink()), AdjustMs = s.ClientAdjustMs };
+                    po = new SyncPlayout { DelayMs = LinkProfile.Delay(s, GetLink()) };
+                    ApplyDrift(po, s);
                     _clientAuto = s.ClientRole == "Auto";
                     po.Mode = _clientAuto ? ChannelMode.Stereo : ParseRole(s.ClientRole);
                     sink = po; source = po;
@@ -275,6 +279,11 @@ namespace DualSync.Gui
                 var rx = new ClientReceiver(hostName, port, sink);
                 rx.ConnectionChanged += c => AppLog.Write(c ? "connected to host" : "connection to host lost - will keep trying");
                 var player = new AudioPlayer(source, s.DeviceBufferMs, s.OutputDeviceId);
+                if (po != null) player.EndpointOpened += id =>
+                {
+                    po.AdjustMs = 0;
+                    rx.Speaker = SpeakerTiming.Id(Environment.MachineName, id);
+                };
                 player.Volume = s.VolumePercent / 100f;
                 player.Log += m => AppLog.Write(m);
                 _jb = jb;
@@ -310,6 +319,7 @@ namespace DualSync.Gui
         {
             bool was = _running;
             _running = false;
+            _routeSignature = "";
             var watcher = _watcher; _watcher = null;
             var capture = _capture; _capture = null;
             var tone = _tone; _tone = null;
@@ -405,7 +415,8 @@ namespace DualSync.Gui
             st.Peak = h.TakePeak();
             st.SyncDelayMs = h.SyncDelayMs;
             st.AutoDelay = _autoDelay;
-            st.HeadroomMs = _lastHeadroom;
+            st.HeadroomMs = h.GetReports().Select(x => x.HeadroomMs).Append(_lastHeadroom)
+                .Where(double.IsFinite).DefaultIfEmpty(double.NaN).Min();
             var hp = _hostPlayer;
             var hpo = _hostPo;
             st.PlaysLocally = hp != null;

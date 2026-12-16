@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>DualSync</title>
+<style>/*studio.css*/</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><path stroke="currentColor" stroke-width="4.2" stroke-linecap="round" d="M4 16v5 M11 9v19 M18 4v28 M25 12v13 M32 16v5"/></svg>DualSync</div>
+  <div class="navtitle">Workspace</div>
+  <nav>
+    <button data-page="overview" data-icon="tiles">Overview</button>
+    <button data-page="routing" data-icon="route">Routing</button>
+    <button data-page="calibration" data-icon="mic">Calibration</button>
+    <button data-page="profiles" data-icon="speakers">Profiles</button>
+  </nav>
+  <div class="navtitle">System</div>
+  <nav>
+    <button data-page="settings" data-icon="sliders">Settings</button>
+    <button data-page="activity" data-icon="terminal">Activity</button>
+  </nav>
+  <div class="asidefoot">
+    <div class="network"><i id="neticon" data-icon="wifi"></i><div><strong id="net">Checking link</strong><small id="ip">Local network</small></div></div>
+    <div class="version"><span>DUALSYNC 2.0</span><button id="exit" class="bare" title="Quit DualSync" aria-label="Quit DualSync" data-icon="power"></button></div>
+  </div>
+</aside>
+<main>
+<div class="wrap">
+  <header><h1 id="title">Overview</h1>
+    <div class="actions">
+      <div class="segment" id="mode" aria-label="Audio role"><button data-mode="Host">Host</button><button data-mode="Client">Receiver</button></div>
+      <button id="start" class="primary" data-icon="play">Start sharing</button>
+    </div>
+  </header>
+  <div class="note warn" id="sharing" hidden>Windows sharing or a hotspot may be active. Check your connection if you lose internet access.</div>
+  <div class="note warn" id="simple" hidden>Simple buffering is active. To calibrate or fine-tune, stop playback and enable clock sync in Settings.</div>
+  <div class="note" id="listening" hidden>Microphone test in progress. Keep the room quiet. <button class="bare" data-page="calibration">View test</button></div>
+  <section id="overview">
+    <div class="card join" id="join" hidden>
+      <div class="row"><input id="address" type="text" maxlength="255" spellcheck="false" placeholder="Host name or IP address" aria-label="Host name or IP address"><button data-icon="search" id="scan">Find hosts</button></div>
+      <div id="found" class="found"></div>
+    </div>
+    <article class="hero card">
+      <div class="heroBody">
+        <canvas id="scope" aria-label="Signal history"></canvas>
+        <div class="heroCopy"><div class="status" id="status"><b></b><span id="badge">Standby</span></div>
+          <h2 id="headline">Ready to share</h2>
+          <div class="muted one" id="source">Windows audio</div>
+          <div id="plotControl" class="row" hidden><button class="mini active" data-plot="peak">Level</button><button class="mini" data-plot="error">Timing</button></div>
+        </div>
+        <div class="axis mono" id="axis" hidden></div>
+      </div>
+      <div class="format"><span data-icon="wave">48 kHz</span><span>16-bit PCM</span><span id="channels">Stereo</span><span class="grow"></span><button class="bare" data-page="routing" data-icon="route" id="routeLink">Audio routing</button></div>
+    </article>
+    <div class="card stats">
+      <div title="Network round trip to the host"><span data-icon="ping">Round trip</span><strong id="rtt">—</strong> ms</div>
+      <div title="Smallest spare audio buffer over the latest measurement window"><span data-icon="stack">Headroom</span><strong id="headroom">—</strong> ms</div>
+      <div title="Estimated deviation from the scheduled playback time"><span data-icon="aim">Timing error</span><strong id="error">—</strong> ms</div>
+      <div title="Current rate correction in parts per million"><span data-icon="pulse">Drift correction</span><strong id="speed">—</strong> ppm</div>
+    </div>
+    <div class="pair">
+      <div class="card padded devices">
+        <div class="row"><h3>Audio devices</h3><div class="grow"></div><button class="bare" data-page="routing" title="Audio routing" aria-label="Audio routing" data-icon="sliders"></button></div>
+        <div class="device"><i data-icon="laptop"></i><div class="grow"><strong id="localName">This laptop</strong><small id="localDetail">Windows default output</small></div><em id="localTag">Host</em></div>
+        <div id="peers"></div>
+        <div class="foot" id="connectionHelp"></div>
+      </div>
+      <div class="card padded fine">
+        <div class="row"><h3>Fine tuning</h3><div class="grow"></div><button class="bare" id="reset" data-icon="reset" title="Set to zero">Reset</button></div>
+        <select id="target" aria-label="Speaker to adjust" hidden></select>
+        <div class="stepper"><button id="less" title="Play 1 ms earlier" aria-label="Play 1 ms earlier">−</button><div><strong id="offset">0</strong> ms</div><button id="more" title="Play 1 ms later" aria-label="Play 1 ms later">+</button></div>
+        <div class="ruler"><input id="trim" aria-label="Speaker timing in milliseconds" type="range" min="-300" max="300" step="1" value="0"></div>
+        <div class="ends"><span>Earlier</span><span>Later</span></div>
+        <button data-page="calibration" class="soft" data-icon="mic">Calibrate speakers</button>
+      </div>
+    </div>
+    <div id="session" class="card padded" hidden><h3>Session details</h3><div id="liveDetails" class="details"></div><div id="latency" class="foot"></div></div>
+  </section>
+  <section id="routing" hidden>
+    <div class="card padded">
+      <div class="row"><h3 id="routingTitle">Audio path</h3><div class="grow"></div><button class="bare" data-icon="refresh" data-refresh>Refresh devices</button></div>
+      <div class="path"><span data-icon="laptop" id="pathStart">System audio</span><i data-icon="arrow"></i><span data-icon="wave" id="pathMiddle">DualSync</span><i data-icon="arrow"></i><span data-icon="speakers" id="pathEnd">Receivers</span></div>
+      <div data-host>
+        <label class="field"><span>Delay this laptop too<small>Use a virtual cable to give both speakers time to buffer.</small></span><input data-set="hostPlaysLocally" type="checkbox" data-offline></label>
+        <div id="delayed">
+          <p class="note">Route Windows audio to CABLE Input. Select that cable below and choose a separate physical speaker for playback.</p>
+          <label class="field"><span>Capture from</span><select data-set="captureDeviceId" data-offline></select></label>
+          <label class="field"><span>Play on</span><select data-set="outputDeviceId" data-offline></select></label>
+        </div>
+        <div class="foot" id="directInfo">Direct mode shares the default Windows output. Windows plays this laptop immediately.</div>
+        <label class="field"><span>Channel assignment<small id="channelInfo">The receiver follows your selection by default.</small></span><select data-set="hostRole"><option>Stereo</option><option>Left</option><option>Right</option><option>Mono</option></select></label>
+        <label class="field"><span>Test signal<small>Plays alongside system audio when you start sharing.</small></span><select data-set="testSignal" data-offline><option>Off</option><option>Clicks</option><option>Tone</option></select></label>
+      </div>
+      <div data-client>
+        <label class="field"><span>Play on</span><select data-set="outputDeviceId" data-offline></select></label>
+        <label class="field"><span>Channel assignment</span><select data-set="clientRole"><option value="Auto">Follow host</option><option>Stereo</option><option>Left</option><option>Right</option><option>Mono</option></select></label>
+        <label class="field"><span>Volume <output id="volume"></output></span><input type="range" data-set="volumePercent" min="0" max="200"></label>
+      </div>
+    </div>
+    <div class="card padded" data-host>
+      <h3>Network timing</h3>
+      <label class="field"><span>Link profile<small>Automatic follows a direct Ethernet cable when available.</small></span><select data-set="linkMode"><option value="Auto">Automatic</option><option value="Wireless">Wi-Fi / router</option><option value="Cable">Direct Ethernet</option></select></label>
+      <label class="field"><span>Wi-Fi / router delay (ms)</span><input type="number" data-set="syncDelayWirelessMs" min="10" max="1000"></label>
+      <label class="field"><span>Direct Ethernet delay (ms)</span><input type="number" data-set="syncDelayCableMs" min="10" max="1000"></label>
+      <label class="field"><span>Automatic buffer adjustment<small>Increase delay after packet loss. Reduce it when both outputs have spare audio in delayed mode.</small></span><input type="checkbox" data-offline data-set="autoDelay"></label>
+    </div>
+    <div class="card padded"><h3>Drift control</h3>
+      <label class="field"><span>Response<small>Adaptive reacts to timing error and backs off when the clock is noisy.</small></span><select data-set="drift"><option>Adaptive</option><option>Gentle</option><option>Responsive</option></select></label>
+      <label class="field"><span>Maximum correction (ppm)<small>Limits speed changes on this laptop. 4,000 ppm equals 0.4%.</small></span><input data-set="driftLimit" type="number" min="500" max="4000" step="100"></label>
+      <p class="foot">Applies to scheduled audio on this PC. In direct mode, adjust the response on the receiver.</p>
+    </div>
+    <div class="card padded" data-host><h3>Host addresses</h3><pre id="addresses"></pre></div>
+  </section>
+  <section id="calibration" hidden>
+    <article class="card padded">
+      <div class="row"><h3>Measure the speaker gap</h3><div class="grow"></div><button class="bare" data-icon="refresh" data-refresh>Refresh devices</button></div>
+      <div class="acoustic"><div><i data-icon="laptop"></i>Host</div><b></b><div><i data-icon="mic"></i>Microphone</div><b></b><div><i data-icon="laptop"></i>Receiver</div></div>
+      <p>Connect one receiver and pause music. Use moderate volume on both speakers and place the host microphone where you listen. For a laptop mic, keep both speakers within earshot.</p>
+      <label class="field"><span>Host microphone<small>Used for this test only. No recording is saved or sent.</small></span><select data-set="microphoneId"></select></label>
+      <div class="note" id="reason"></div>
+      <div class="progress" hidden id="progress"><b></b></div>
+      <div class="row testActions"><button class="primary" id="test" data-icon="mic">Measure &amp; apply</button><button class="bare" data-page="overview">Back to overview</button></div>
+    </article>
+    <div class="card padded" id="result" hidden aria-live="polite"></div>
+    <div class="card padded"><h3>How it works</h3><p>DualSync plays four pairs of short sweeps over about nine seconds. It checks at least three pairs before applying a correction to the active speaker profile. Repeating the test measures the remaining gap.</p>
+      <p>When a receiver is late, direct mode can use only its spare audio buffer. If you still hear an echo, use a virtual cable and enable delayed host playback in Routing.</p>
+      <button data-page="routing" class="bare" data-icon="route">Open routing</button>
+    </div>
+  </section>
+  <section id="profiles" hidden>
+    <div class="card padded"><h3>Saved timings</h3><p>DualSync remembers individual receiver outputs and speaker pairs. Host profiles also follow your playback mode and network profile. Positive values play the receiver later.</p><div id="saved"></div></div>
+  </section>
+  <section id="settings" hidden>
+    <div class="card padded"><h3>Audio engine</h3>
+      <label class="field"><span>Clock sync<small>Schedule receiver audio against the host clock.</small></span><input data-offline data-set="syncEnabled" type="checkbox"></label>
+      <label class="field"><span>Packet length (ms)</span><input data-set="packetMs" data-offline type="number" min="2" max="7"></label>
+      <label class="field"><span>Capture buffer (ms)</span><input data-set="captureMs" data-offline type="number" min="10" max="100"></label>
+      <label class="field"><span>Playback buffer (ms)</span><input data-set="deviceBufferMs" data-offline type="number" min="10" max="200"></label>
+      <label class="field"><span>Simple jitter buffer (ms)<small>Used when clock sync is off.</small></span><input data-set="jitterBufferMs" data-offline type="number" min="20" max="1000"></label>
+    </div>
+    <div class="card padded"><h3>Connection</h3>
+      <label class="field"><span>UDP port<small>Use the same port on both laptops.</small></span><input data-set="port" data-offline type="number" min="1024" max="65535"></label>
+      <label class="field"><span>Connect automatically on direct Ethernet<small>Only when a single host is discovered on the cable.</small></span><input type="checkbox" data-set="autoConnectCable"></label>
+      <div class="row"><button id="firewall" data-icon="shield">Allow through Windows Firewall</button></div>
+    </div>
+    <div class="card padded"><h3>Startup &amp; tray</h3>
+      <label class="field"><span>Launch with Windows</span><input type="checkbox" data-set="startWithWindows"></label>
+      <label class="field"><span>Start minimized</span><input type="checkbox" data-set="startMinimized"></label>
+      <label class="field"><span>Resume last session at launch</span><input type="checkbox" data-set="autoStart"></label>
+      <label class="field"><span>Close to system tray</span><input type="checkbox" data-set="closeToTray"></label>
+    </div>
+    <p>DualSync 2.0.0 · Windows x64</p>
+  </section>
+  <section id="activity" hidden><div class="card padded"><div class="row"><h3>Activity log</h3><div class="grow"></div><button id="logs" class="bare">Open folder</button><button id="diagnostics" data-icon="copy">Copy diagnostics</button></div><pre id="log"></pre></div></section>
+</div>
+</main>
+<div id="toast" role="status" hidden><span></span><button class="bare" aria-label="Dismiss" data-icon="x"></button></div>
+<script>/*studio.js*/</script>
+</body></html>

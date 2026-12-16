@@ -3,7 +3,8 @@ using System.Net.Sockets;
 
 namespace DualSync.Core;
 
-public sealed record ClientSnapshot(string Name, string Endpoint, double LastSeenAgoSec, double ConnectedForSec);
+public sealed record ClientSnapshot(string Name, string Endpoint, double LastSeenAgoSec, double ConnectedForSec,
+    PeerTelemetry? Telemetry = null, double HeadroomMs = double.NaN, uint Late = 0, uint Lost = 0);
 
 /// <summary>Latest status a client sent with its Hello: headroom (ms, NaN = unknown) and cumulative late/lost packet counts.</summary>
 public sealed record ClientReport(string Name, double HeadroomMs, uint Late, uint Lost, double AgeSec);
@@ -26,6 +27,7 @@ public sealed class HostStreamer : IDisposable
         public short Headroom = Protocol.HeadroomUnknown;
         public uint Late, Lost;
         public long ReportUs;
+        public PeerTelemetry? Telemetry;
     }
 
     readonly record struct Target(IPEndPoint Ep, Socket Via);
@@ -37,6 +39,21 @@ public sealed class HostStreamer : IDisposable
     static uint NewStreamId() => (uint)Random.Shared.NextInt64(1, uint.MaxValue);
     volatile int _syncDelayMs = 60;
     volatile byte _clientRole;
+    volatile ProbeDelay? _probeDelay;
+    sealed record Offsets(int Cushion, IReadOnlyDictionary<ulong,int> Speakers);
+    volatile Offsets _offsets = new(0, new Dictionary<ulong,int>());
+
+    public void SetSpeakerOffsets(int cushion, IReadOnlyDictionary<ulong,int> speakers) =>
+        _offsets = new(Math.Clamp(cushion, 0, 300), new Dictionary<ulong,int>(speakers));
+
+    public int TargetFor(ulong speaker)
+    {
+        var offsets = _offsets;
+        int trim = Math.Clamp(offsets.Speakers.GetValueOrDefault(speaker), -300, 300);
+        return Math.Clamp(_syncDelayMs + offsets.Cushion + trim, 10, 2000);
+    }
+
+    public void SetProbeDelay(bool enabled) => _probeDelay = enabled ? new ProbeDelay() : null;
     readonly object _clientLock = new();
     readonly Dictionary<IPEndPoint, ClientInfo> _clients = new();
     volatile Target[] _targets = Array.Empty<Target>();
@@ -153,7 +170,9 @@ public sealed class HostStreamer : IDisposable
         long now = MonoClock.NowUs;
         lock (_clientLock)
             return _clients.Values.Select(c => new ClientSnapshot(c.Name, Net.Format(c.Endpoint),
-                (now - c.LastSeenUs) / 1e6, (now - c.ConnectedUs) / 1e6)).ToList();
+                (now - c.LastSeenUs) / 1e6, (now - c.ConnectedUs) / 1e6,
+                now - c.ReportUs < 3_000_000 ? c.Telemetry : null,
+                c.Headroom == Protocol.HeadroomUnknown ? double.NaN : c.Headroom, c.Late, c.Lost)).ToList();
     }
 
     public IReadOnlyList<ClientReport> GetReports()
@@ -222,7 +241,8 @@ public sealed class HostStreamer : IDisposable
         LocalSink?.Invoke(hdr, pcm);
         if (targets.Length == 0) return;
 
-        int len = Protocol.WriteAudio(_packet, hdr, pcm);
+        var delay = _probeDelay;
+        int len = Protocol.WriteAudio(_packet, hdr, delay == null ? pcm : delay.Process(pcm));
         foreach (var t in targets)
         {
             try
@@ -269,6 +289,7 @@ public sealed class HostStreamer : IDisposable
         if (type == PacketType.Hello && Protocol.TryParseHello(d, out _, out var name))
         {
             bool isNew = false;
+            var telemetry = PeerTelemetry.Read(d);
             lock (_clientLock)
             {
                 if (!_clients.TryGetValue(from, out var c))
@@ -278,11 +299,12 @@ public sealed class HostStreamer : IDisposable
                     isNew = true;
                 }
                 c.Name = name;
+                c.Telemetry = telemetry;
                 c.LastSeenUs = now;
                 if (Protocol.TryParseHelloReport(d, out var hr, out var rl, out var rls)) { c.Headroom = hr; c.Late = rl; c.Lost = rls; c.ReportUs = now; }
                 if (isNew) _targets = _clients.Values.Select(x => new Target(x.Endpoint, x.Via)).ToArray();
             }
-            var info = new HelloAckInfo(_streamId, Protocol.SampleRate, Protocol.Channels, 16, (ushort)_packetFrames, now, (ushort)_syncDelayMs, _clientRole);
+            var info = new HelloAckInfo(_streamId, Protocol.SampleRate, Protocol.Channels, 16, (ushort)_packetFrames, now, (ushort)TargetFor(telemetry?.Speaker ?? 0), _clientRole);
             int len = Protocol.WriteHelloAck(ackBuf, info);
             try { via.SendTo(ackBuf, 0, len, SocketFlags.None, from); } catch (SocketException) { }
             if (isNew) ClientConnected?.Invoke($"{name} ({Net.Format(from)})");

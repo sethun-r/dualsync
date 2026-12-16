@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using Microsoft.Win32;
+using System.Linq;
 
 namespace DualSync.Gui
 {
@@ -48,6 +49,12 @@ namespace DualSync.Gui
             s.SyncDelayWirelessMs = Math.Max(10, Math.Min(1000, s.SyncDelayWirelessMs));
             if (s.LinkMode != "Cable" && s.LinkMode != "Wireless") s.LinkMode = "Auto";
             s.ClientAdjustMs = Math.Max(-300, Math.Min(300, s.ClientAdjustMs));
+            s.MicrophoneId ??= "";
+            if (s.Drift is not ("Adaptive" or "Gentle" or "Responsive")) s.Drift = "Adaptive";
+            s.DriftLimit = Math.Clamp(s.DriftLimit, 500, 4000);
+            s.Profiles ??= new();
+            s.Profiles = s.Profiles.Where(p => p is { Key.Length: > 0 and < 128, Label: not null, TrimMs: >= -300 and <= 300 })
+                .OrderByDescending(p => p.UpdatedUtc).DistinctBy(p => p.Key).Take(128).ToList();
             if (s.CaptureDeviceId == null) s.CaptureDeviceId = "";
             if (s.OutputDeviceId == null) s.OutputDeviceId = "";
             if (s.HostRole != "Left" && s.HostRole != "Right" && s.HostRole != "Mono") s.HostRole = "Stereo";

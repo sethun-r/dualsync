@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'feature/studio-v2' ]
     tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
@@ -19,9 +19,8 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      # Transport / sync self-test (no sound card needed). Timing-based, so a failure here is reported but does not block the build.
+      # Transport, timing and simulated speaker checks need no audio hardware.
       - name: Self-test
-        continue-on-error: true
         run: dotnet run --project tests/DualSync.SelfTest -c Release
 
       - name: Build DualSync.exe (self-contained, single file)
@@ -29,6 +28,16 @@ jobs:
           dotnet publish src/DualSync.Gui/DualSync.Gui.csproj -c Release -r win-x64 --self-contained true
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
           -p:DebugType=None -p:DebugSymbols=false -o publish
+
+      - name: Check the packaged dashboard on Windows
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path publish/DualSync.exe) -ArgumentList '--check-ui' -PassThru
+          if (-not $p.WaitForExit(55000)) { $p.Kill() }
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:APPDATA/DualSync/dualsync.log" -Tail 25 -ErrorAction SilentlyContinue
+            throw "Dashboard failed its startup or layout checks (exit $($p.ExitCode))"
+          }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -47,18 +56,3 @@ jobs:
           } else {
             gh release create "${{ github.ref_name }}" publish/DualSync.exe --title "DualSync ${{ github.ref_name }}" --generate-notes
           }
-
-      # Publish the initial v1.2.2 release at this exact main commit. Other versions retain the tag flow above.
-      - name: Publish DualSync v1.2.2
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release DualSync v1.2.2'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          $exe = 'publish/DualSync.exe'
-          $version = (Get-Item $exe).VersionInfo.ProductVersion
-          if ($version -ne '1.2.2') { throw "Unexpected product version $version" }
-          $notes = 'docs/releases/v1.2.2.md'
-          $checksum = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          Add-Content -LiteralPath $notes -Value "`n**DualSync.exe SHA-256**`n`n    $checksum"
-          gh release create v1.2.2 $exe --target $env:GITHUB_SHA --title 'DualSync v1.2.2' --latest --notes-file $notes
