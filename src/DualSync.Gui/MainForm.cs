@@ -18,6 +18,7 @@ namespace DualSync.Gui;
 // runs entirely from assembly resources, without a listener or external pages.
 public sealed partial class MainForm : Form
 {
+    const string Dashboard = "https://dualsync.invalid/";
     readonly Engine _engine;
     readonly bool _checkUi;
     internal bool CheckPassed { get; private set; }
@@ -85,12 +86,14 @@ public sealed partial class MainForm : Form
     {
         try
         {
+            if (_checkUi) AppLog.Write("Opening packaged dashboard");
             var bounds = Screen.FromControl(this).WorkingArea;
             MinimumSize = new Size(Math.Min(bounds.Width, MinimumSize.Width), Math.Min(bounds.Height, MinimumSize.Height));
             Size = new Size(Math.Min(bounds.Width, Width), Math.Min(bounds.Height, Height));
             CenterToScreen();
             var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DualSync", "WebView");
             var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: folder);
+            if (_checkUi) AppLog.Write("WebView2 " + environment.BrowserVersionString);
             if (_exiting || IsDisposed) return;
             await _view.EnsureCoreWebView2Async(environment);
             var browser = _view.CoreWebView2;
@@ -100,12 +103,38 @@ public sealed partial class MainForm : Form
             browser.Settings.AreHostObjectsAllowed = false;
             browser.Settings.IsStatusBarEnabled = false;
             browser.Settings.IsZoomControlEnabled = false;
-            browser.NavigationStarting += (_, evt) => evt.Cancel = evt.Uri != "about:blank";
+            // A reserved in-memory origin gives messages a stable, verifiable
+            // source. Intercept all requests. Nothing is fetched from the web.
+            var markup = Asset("index.html").Replace("/*studio.css*/", Asset("studio.css"))
+                .Replace("/*studio.js*/", Asset("studio.js"));
+            var bytes = System.Text.Encoding.UTF8.GetBytes(markup);
+            browser.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            browser.WebResourceRequested += (_, evt) =>
+            {
+                evt.Response = evt.Request.Uri == Dashboard && evt.ResourceContext == CoreWebView2WebResourceContext.Document
+                    ? environment.CreateWebResourceResponse(new MemoryStream(bytes, false), 200, "OK",
+                        "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store")
+                    : environment.CreateWebResourceResponse(null, 404, "Not Found", "");
+            };
+            browser.NavigationStarting += (_, evt) => evt.Cancel = evt.Uri != Dashboard;
+            browser.NavigationCompleted += async (_, evt) =>
+            {
+                if (evt.IsSuccess && !_checkUi) return;
+                AppLog.Write($"Navigation completed: {evt.IsSuccess} ({evt.WebErrorStatus})");
+                if (!evt.IsSuccess) { if (_checkUi) ExitApp(); return; }
+                try
+                {
+                    string state = await browser.ExecuteScriptAsync("JSON.stringify([document.readyState,location.href,typeof window.chrome.webview,typeof render,document.title])");
+                    AppLog.Write("Dashboard state " + state);
+                }
+                catch (Exception e) { AppLog.Write(e.Message); }
+            };
+            browser.ProcessFailed += (_, evt) => AppLog.Write("Dashboard stopped: " + evt.ProcessFailedKind);
             browser.NewWindowRequested += (_, evt) => evt.Handled = true;
             browser.PermissionRequested += (_, evt) => evt.State = CoreWebView2PermissionState.Deny;
             browser.WebMessageReceived += Receive;
-            browser.NavigateToString(Asset("index.html").Replace("/*studio.css*/", Asset("studio.css"))
-                .Replace("/*studio.js*/", Asset("studio.js")));
+            if (_checkUi) AppLog.Write("Opening local dashboard document");
+            browser.Navigate(Dashboard);
             _timer.Start();
             if (_settings.AutoStart && (_settings.LastMode == "Host" || _settings.ManualHost != ""))
                 await Start(_settings.ManualHost);

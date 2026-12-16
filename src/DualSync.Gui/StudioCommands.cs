@@ -14,12 +14,19 @@ public sealed partial class MainForm
 {
     async void Receive(object sender, CoreWebView2WebMessageReceivedEventArgs args)
     {
-        if (args.Source != "about:blank" || _exiting) return;
+        if (_checkUi) AppLog.Write("Dashboard message from " + args.Source);
+        if (args.Source != Dashboard || _exiting) return;
         try
         {
             using var message = JsonDocument.Parse(args.WebMessageAsJson);
             var o = message.RootElement;
             string type = o.GetProperty("type").GetString();
+            if (type == "uiError")
+            {
+                AppLog.Write("Dashboard script error: " + o.GetProperty("message").GetString());
+                if (_checkUi) ExitApp();
+                return;
+            }
             if (type == "quit") { ExitApp(); return; }
             if (type == "cancel") { _measurement?.Cancel(); return; }
             if (type == "ready")
@@ -109,6 +116,7 @@ public sealed partial class MainForm
                     """);
                 if (passed != "true") throw new InvalidOperationException($"Dashboard verification failed at {width}px ({passed}).");
             }
+            AppLog.Write("Dashboard ready and navigation verified");
             CheckPassed = true;
         }
         catch (Exception e) { AppLog.Write(e.ToString()); }
