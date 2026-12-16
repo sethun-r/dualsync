@@ -158,5 +158,8 @@
 </div>
 </main>
 <div id="toast" role="status" hidden><span></span><button class="bare" aria-label="Dismiss" data-icon="x"></button></div>
+<script>
+window.addEventListener('error', e => window.chrome.webview.postMessage({type:'uiError',message:e.message+' at line '+e.lineno}));
+</script>
 <script>/*studio.js*/</script>
 </body></html>
