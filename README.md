@@ -17,6 +17,8 @@ Setup installs in the current user's local Programs folder. Windows Settings →
 
 ## Play audio together
 
+If the host plays ahead of the second laptop, [set up VB-CABLE on Windows 11](#set-up-vb-cable-on-windows-11) to delay the host as well.
+
 | Host laptop | Second laptop |
 | --- | --- |
 | Select **Host** and press **Start sharing**. | Choose **Receiver**, then **Find hosts**. |
@@ -46,9 +48,53 @@ The receiver keeps an offset for each Windows playback endpoint. The host keeps 
 | Direct | Windows plays the host immediately. DualSync captures that output and sends it over the network. | Easiest setup. Calibration can advance the receiver only as far as its spare buffer permits. |
 | Delayed host | DualSync schedules the host and receivers together. It can hold the faster speaker back. | Best option when an echo remains, especially with Bluetooth or variable Wi-Fi delay. Audio also lags video by the buffer time. |
 
-To delay the host, install a virtual audio cable such as [VB-CABLE](https://vb-audio.com/Cable/) on the host only. Route Windows playback to **CABLE Input**. Stop sharing, open **Routing**, enable **Delay this laptop too**, choose **CABLE Input** for capture and choose the physical speakers for playback. Keep those devices separate to avoid feedback. Start sharing again, connect the receiver and recalibrate. Disable any other route that plays a second undelayed copy. Return Windows playback to the speakers after using the virtual cable.
-
 A virtual audio cable and a physical Ethernet cable serve different purposes. Both playback modes work on Wi-Fi. A direct Ethernet connection can use IPv6 link-local addresses while Windows assigns IPv4. **Routing → Link profile** switches between a 40 ms direct cable default and a 100 ms Wi-Fi or router default. The optional cable auto-connect feature looks for one host for up to two minutes after the cable is detected.
+
+## Set up VB-CABLE on Windows 11
+
+Use this when the host plays first and you hear an echo. **Only the host needs VB-CABLE.** It gives DualSync a way to hold back the host's audio until both laptops can play together. You can keep using Wi-Fi. Voicemeeter is optional.
+
+### 1. Install the cable on the host
+
+If **CABLE Input (VB-Audio Virtual Cable)** already appears in Windows sound outputs, skip installation.
+
+1. Download the standard Windows **VB-CABLE** ZIP from [VB-Audio](https://vb-audio.com/Cable/). Right-click the ZIP and choose **Extract All**.
+2. Open the extracted folder. Right-click `VBCABLE_Setup_x64.exe` and choose **Run as administrator**. Click **Install Driver** and restart Windows.
+
+### 2. Route the host audio
+
+On the host, open **Settings → System → Sound → Output** in Windows. Select **CABLE Input (VB-Audio Virtual Cable)**. Your speakers may go quiet until you start sharing. This is expected.
+
+Open DualSync, choose **Host** and click **Stop sharing** if a session is running. Go to **Routing**, click **Refresh devices** and set these options in order.
+
+| Host setting in DualSync | Choose |
+| --- | --- |
+| **Delay this laptop too** | **On** |
+| **Capture from** | **CABLE Input (VB-Audio Virtual Cable)** |
+| **Play on** | The host's real speakers, for example **Speakers (Realtek Audio)**. Select the device by name. |
+| **Test signal** | **Off** |
+
+**Why CABLE Input twice?** Windows sends sound to this virtual playback device. DualSync uses Windows loopback capture to read what is playing on that same device. **CABLE Output** is the recording end of the cable. Leave it unused here. Choosing the cable for **Play on** would feed audio back into itself.
+
+To share just one app, leave Windows output on your speakers and set only that app's **Output device** to **CABLE Input** under **Settings → System → Sound → Volume mixer → Apps**. The DualSync settings above stay the same.
+
+### 3. Connect and check both speakers
+
+1. On the host, press **Start sharing**.
+2. On the second laptop, choose **Receiver**. Set **Routing → Play on** to its own speakers and leave **Settings → Clock sync** on. Open **Overview → Find hosts**, select the host and click **Connect**.
+3. Play music on the host at a comfortable volume. Check that **Level** moves and that you hear music from both laptops.
+4. Once you see **Clock locked**, pause the music. With one receiver connected, open **Calibration** on the host, select a real microphone that can hear both speakers and press **Measure & apply**. Keep quiet for about nine seconds. See [Calibrate the speakers](#calibrate-the-speakers) for the 1 ms controls.
+
+### Fix silence or an extra echo
+
+- **CABLE Input is missing** — Restart Windows after installing the driver. Stop sharing and use **Routing → Refresh devices**.
+- **Level stays flat** — Check the music app's output in **Volume mixer**. Set it to **CABLE Input** or use **Default** if Windows already sends sound to the cable. Reopen the app if needed.
+- **Level moves but the host is silent** — Stop sharing, check **Delay this laptop too** and select your physical speakers under **Play on**. Start sharing again.
+- **You hear two copies** — Close Voicemeeter for the first test. In Windows, open **Settings → System → Sound → More sound settings → Recording → CABLE Output → Properties → Listen**. Leave **Listen to this device** unchecked so only DualSync plays the host copy.
+
+### Return to normal laptop audio
+
+On the host, click **Stop sharing** and turn off **Routing → Delay this laptop too**. Switch Windows **Sound → Output** back to your physical speakers. If you changed an individual app in Volume mixer, set its output back to **Default**. You can leave VB-CABLE installed.
 
 ## Read the dashboard
 
@@ -60,7 +106,7 @@ A virtual audio cable and a physical Ethernet cable serve different purposes. Bo
 ## Troubleshooting
 
 - **No host found** — Check private network access, Wi-Fi isolation, the UDP port and **Settings → Allow through Windows Firewall**. The firewall option asks before changing the rule.
-- **Two clicks remain** — Check for a second audio route. If direct mode reports limited correction, use delayed host playback. Increase the network delay if the buffer keeps running dry.
+- **Two clicks remain** — Check for a second audio route. If direct mode reports limited correction, [set up delayed host playback](#set-up-vb-cable-on-windows-11). Increase the network delay if the buffer keeps running dry.
 - **No sound** — Check the Windows default output, microphone and speaker choices, the receiver's volume, and exclusive audio mode. Stop before changing devices in Routing. Refresh the device list if needed.
 - **Diagnosis** — **Activity** provides logs and a copy diagnostics button. Check for local addresses and device information before sharing diagnostics. Settings and rolling logs are under `%APPDATA%\DualSync`.
 
