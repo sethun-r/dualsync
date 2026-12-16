@@ -1,67 +1,31 @@
-# DualSync 1.2.2
+# DualSync 2.0 verification guide
 
-**Windows x64 · 12 December 2026**
+This version keeps the original Windows loopback and UDP audio path. Both computers need the new app for microphone calibration and full device telemetry. Run on a trusted LAN. A successful simulation or dashboard check cannot prove acoustic alignment on real speakers.
 
-This release addresses overlapping text in Settings at higher display scales. The main remaining check is to repeat the scroll and resize test on Windows at the original display scale.
+## Repeatable checks
 
-## What changed
+- The [Windows build](https://github.com/sethun-r/dualsync/actions/workflows/build.yml) runs the full self-test, publishes the single-file app, then starts it with `--check-ui`. The UI check loads its embedded resources and exercises six pages at 1,140 and 700 logical pixels before returning an exit code. The installer check installs twice on a clean runner, validates both shortcuts and the executable checksum, opens the installed app, then uninstalls it. The artifact is uploaded only after these checks pass.
+- `dotnet run --project tests/DualSync.SelfTest -c Release -- --timing-only` runs the new calibration, profile, controller and UDP speaker selection checks. The normal invocation includes all of these plus the existing playback and network tests.
+- The optional `--skip-adapter-enumeration` flag skips two live adapter queries on restricted Linux hosts. Windows CI uses the full suite. Real-time tests respond to scheduling stalls. Retain the reported headroom, late packets and underruns when diagnosing an intermittent failure.
+- The desktop UI uses Edge WebView2 with embedded local markup. It communicates with the native audio engine through typed JSON messages. The audio app starts no HTTP server. Playback and the tray remain independent of the visible dashboard.
 
-| Area | Change |
+## Before a release
+
+1. Test two Windows laptops on Wi-Fi with direct playback, then try a direct Ethernet connection. Verify discovery, explicit address entry, reconnect, channel assignment, volume and stopping from the tray.
+2. For the most flexible timing, route the host through a virtual cable to a different physical output. Check that the host and receiver both have headroom. Run Calibration in a quiet room. Repeat it and record the residual gap, spread, active endpoints and delay. Confirm that cancelling, muting a speaker or losing the connection leaves the old setting intact.
+3. Test the minus and plus buttons with a click track. Switch to a Bluetooth output. Check that the new profile is independent, then restore the original speaker and verify its trim. Try Undo test and Forget. Confirm a previous 1.x global client adjustment migrates once.
+4. Run a longer session. Compare the three correction modes and cap. Watch jitter, estimated error, drift, headroom and dropout counters. A successful clock lock describes the playback schedule. Measure remaining echo at the listening position.
+5. Check 100%, 125%, 150% and 200% Windows scaling, switching displays, resizing, navigation, close-to-tray and restart. Test the optional source installer and shortcuts independently of the portable build.
+
+## Implementation map
+
+| Area | Source |
 | --- | --- |
-| `src/DualSync.Gui/MainForm.cs` | Builds the controls before applying DPI scaling. Fits the window to the active monitor, gives the logo its own space and scrolls the Host, Client and Settings pages independently of their content height. |
-| Settings | Aligns all five numeric inputs with their captions. Help text wraps within the space left beside each input. All six Behaviour checkboxes keep their existing settings and handlers. The version appears at the bottom. |
-| `src/DualSync.Gui/Theme.cs` | Custom checkboxes repaint the full background, measure and draw captions with matching wrapping rules, scale the tick and use the standard checkbox keyboard behaviour. Labels and buttons adapt to available space. |
-| Version | `DualSync.Gui.csproj` and the installer display version show version 1.2.2. No installation steps changed. |
+| Four-sweep generator, sample delay and correlation | `DualSync.Core/AcousticCalibration.cs` |
+| Microphone capture, conversion and cancellation | `DualSync.Audio/RoomMeasurement.cs` |
+| Profile identity, correction limits and adaptive rates | `DualSync.Core/SpeakerTiming.cs`, `SyncPlayout.cs` |
+| Optional versioned Hello suffix, per-output targets | `PeerTelemetry.cs`, `HostStreamer.cs`, `ClientReceiver.cs` |
+| Active speaker pairs, calibration checks and persistence | `DualSync.Gui/SpeakerEngine.cs`, `SettingsStore.cs` |
+| Windows shell, message handlers and UI | `MainForm.cs`, `StudioCommands.cs`, `DualSync.Gui/Studio/` |
 
-The UI changes preserve the 1.2.1 audio engine, UDP protocol, settings format and Core self-tests.
-
-## Verification
-
-The [Windows build](https://github.com/sethun-r/dualsync/actions/runs/49005171264) of the same application code passed all 106 self-test checks, including IPv4 and IPv6 loopback and adapter enumeration. Each release build has its own [workflow log](https://github.com/sethun-r/dualsync/actions/workflows/build.yml).
-
-### Local checks
-
-| Check | Result and limits |
-| --- | --- |
-| Build | All four projects built in Release on Linux using .NET SDK 8.0.428 and Windows targeting. The build reported zero errors and zero warnings. The portable Windows x64 publish includes .NET 8.0.34. The local executable is unsigned. |
-| GUI | A temporary Mono WinForms harness used a fake engine and disabled settings writes. It simulated 100%, 125%, 150% and 200% layouts at three window sizes per scale. Navigation, row bounds, caption heights, scrolling and checkbox state checks passed. The harness substituted DPI values and scaling for Windows-only callbacks. It cannot validate Windows painting or live monitor changes. |
-| Core | The normal self-test stopped when Linux denied adapter enumeration in `HostDiscovery.DefaultTargets()`. A separate runner called the original test methods individually and continued past that exception and the one in `NetLink.ReadAdapters()`. **104 checks passed, 2 blocked**. No failing assertion was suppressed. |
-| Coverage | Passing checks included IPv4 and IPv6 loopback, discovery on explicit loopback targets, loss and reordering, reconnect, clock and playout simulations, channel selection, delay tuning, synthetic link classification and the network-change source scan. Real subnet broadcast target enumeration and live adapter reading were blocked. |
-| Audio | The installed NAudio.Wasapi 2.2.1 assembly contains the private `WasapiOut.audioClient` field with the type expected by `AudioPlayer.ProbeLatency`. Actual buffer and latency reads require Windows audio hardware. A diagnostic containing `(estimated)` indicates the fallback path. |
-
-Physical two-laptop playback, the Windows installer and the native tray still need testing. Loopback timing does not measure acoustic alignment.
-
-## Windows acceptance check
-
-1. Exit the running copy from the tray. Closing the window can leave it running, and the single-instance lock would bring that copy back. Download `DualSync.exe` from [Releases](https://github.com/sethun-r/dualsync/releases/tag/v1.2.2) and start it. DualSync uses the existing settings and log in `%APPDATA%\DualSync`. If it starts minimized, open its tray icon.
-2. Confirm **1.2.2** at the bottom of Settings. At the original display scale, scroll up and down repeatedly, resize the window, and switch between all four pages. All six Behaviour captions should remain legible, with no repeated letters, missing lines or text from other controls. Check all three Tools buttons and the five numeric inputs.
-3. With streaming stopped, use Tab and Space on **Clock-synchronized playback**. Each press should toggle once. Restore the original value. If another monitor is available, move the open window between displays with different scaling and repeat the scroll check.
-4. Run the standard self-test from the source folder on a machine with adapter access. Check the final count and any skipped tests. CI allows this step to fail without stopping the publish job.
-5. On two Windows laptops, start **Host → Test signal → Clicks**, then **Start Streaming**. On the other laptop, use **Client → Discover hosts → Connect**. Check for one audible click per second after fine adjustment. Record the device names, output latency, headroom, lost and late packets, and underruns. Repeat over Wi-Fi and direct Ethernet. Test device changes and reconnect separately.
-
-If the visual problem returns, capture the full window, Windows display scale, text size, screen resolution and whether it followed scrolling, a resize or a monitor move. To switch back, exit DualSync from the tray before starting the previous executable.
-
-## Developer map
-
-| Project | Where to start |
-| --- | --- |
-| `src/DualSync.Core` | `Protocol`, `HostStreamer`, `ClientReceiver` and `Discovery` handle transport. `ClockSync`, `SyncPlayout` and `DelayTuner` handle scheduled playback. `JitterBuffer` handles simple buffering. `NetLink` reads and classifies network adapters. |
-| `src/DualSync.Audio` | `LoopbackCapture` and `AudioPlayer` use WASAPI through NAudio. |
-| `src/DualSync.Gui` | `Program` sets per-monitor DPI awareness and single-instance behaviour. `MainForm` and `Theme` own the UI. `Engine` manages sessions through `IEngine`. |
-| `tests/DualSync.SelfTest` | Console checks for Core, simulated playback, UDP and source scanning. GUI checks are separate. |
-
-Defaults are UDP port 47800, 48 kHz stereo signed 16-bit PCM, 5 ms packets, a 40 ms direct Ethernet profile and a 100 ms wireless profile. The physical Ethernet connection and optional VB-CABLE delayed local playback are independent choices. The normal host path plays through Windows immediately. Client calibration still matters.
-
-Keep adapter inspection read-only. The optional firewall action is separate and requires user approval. No adapter, IP, DNS, DHCP, routing or sharing changes are required for the visual check.
-
-## Rebuild on Windows
-
-Run these commands from the folder containing `DualSync.sln` with the .NET 8 SDK installed.
-
-```powershell
-dotnet build DualSync.sln -c Release
-dotnet run --project tests/DualSync.SelfTest -c Release
-.\scripts\publish-portable.ps1
-```
-
-The portable output is `dist\DualSync.exe`. The source installer is a separate path that updates the installed copy and offers a firewall rule. It is unnecessary for the layout check.
+Windows endpoint IDs are hashed with the computer name to distinguish outputs. The receiver sends the short identifier and timing statistics to its host. Existing audio packet layouts are unchanged. The network copy is delayed only for the test. Microphone audio is never fed to the streamer. Playback is adjusted by the signed difference between actual and expected sweep spacing, with a 10 ms headroom reserve for automatic advances in direct mode.

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using DualSync.Core;
 
 // Plain data classes and the engine interface shared by the window code and the audio engine.
-// Written in conservative C# so the window code can also be compile-checked with Mono outside Windows.
 namespace DualSync.Gui
 {
     public enum AppMode { Host, Client }
