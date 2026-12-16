@@ -1,160 +1,82 @@
-# DualSync
+# DualSync 2.0
 
-**[Download DualSync v1.2.2 for Windows x64](https://github.com/sethun-r/dualsync/releases/download/v1.2.2/DualSync.exe)** · [Release notes](https://github.com/sethun-r/dualsync/releases/tag/v1.2.2) · [Testing checklist](CURRENT_STATE.md)
+Share Windows audio between laptops over Wi-Fi or Ethernet. Play music, video, a local file or any other sound on the host. The receiver plays the same audio on its own speakers. DualSync works without a music service account.
 
-Play the same Windows audio on two laptops at once, in step. The **host** laptop captures whatever it plays (WASAPI loopback,
-no virtual cable needed for the basic mode) and sends it over your network or a direct Ethernet cable; the **client** laptop
-plays it. Each laptop can play the full stereo sound, only the Left or Right channel, or a Mono mix.
+The desktop app includes a live timing dashboard, a microphone test, saved speaker profiles and 1 ms adjustments. It uses 48 kHz stereo PCM and runs on Windows x64.
 
-## Get DualSync (do this on BOTH laptops)
+[**Windows x64 installer**](https://github.com/sethun-r/dualsync/releases/latest/download/DualSync-Setup-win-x64.exe) · [Portable ZIP](https://github.com/sethun-r/dualsync/releases/latest/download/DualSync-win-x64.zip) · [Release notes and checksums](https://github.com/sethun-r/dualsync/releases/latest) · [Testing guide](CURRENT_STATE.md)
 
-**Option A — portable Windows app**
+## Install on both laptops
 
-1. Download [DualSync.exe](https://github.com/sethun-r/dualsync/releases/latest/download/DualSync.exe) on both laptops. The unsigned executable includes the .NET runtime.
-2. If DualSync is already running, right-click its system tray icon and choose **Exit**. Closing the window can leave the old version running.
-3. Open `DualSync.exe`. It uses your existing settings. Check the version at the bottom of **Settings**.
+1. Exit the old version from the system tray. Closing its window can leave it running.
+2. Download **DualSync-Setup-win-x64.exe** on each laptop. Start the installer and choose **Install**. Open **DualSync** from the desktop or Start menu. Use the same version on both laptops.
+3. For portable use, extract **DualSync-win-x64.zip** and open **DualSync.exe**. To update a portable copy, exit it and replace the executable.
+4. The dashboard uses the Microsoft Edge WebView2 Runtime. If the runtime is missing, install [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/#download-section). Both downloads include .NET and are unsigned.
 
-**Option B — build with the installer for shortcuts and an uninstall entry**
+Setup installs in the current user's local Programs folder. Windows Settings → Apps can remove the installed app. Your speaker profiles and preferences stay in the DualSync folder under roaming AppData.
 
-1. **Code -> Download ZIP** on GitHub (or `git clone`), then right-click the ZIP -> **Extract All...** (do not run files from inside the ZIP).
-2. Double-click **`Install-DualSync.bat`** in the extracted source folder.
-3. Wait a few minutes. It needs internet once: it fetches the .NET 8 SDK if missing (about 200 MB, no admin rights) and the NAudio
-   library, builds DualSync, installs it to `%LOCALAPPDATA%\Programs\DualSync`, and offers the firewall rule (one administrator prompt).
-   If the build fails the installer prints the error.
+## Play audio together
 
-## How the synchronization works (short)
+| Host laptop | Second laptop |
+| --- | --- |
+| Select **Host** and press **Start sharing**. | Choose **Receiver**, then **Find hosts**. |
+| Play something through the Windows default output. | Select the computer and press **Connect**. |
+| Open **Routing** to see the host addresses or change the network delay. | If discovery fails, enter the host IP. Check that both computers use the same UDP port, initially 47800. |
 
-* Both laptops measure the difference between their clocks (a small ping/pong 8 times a second, like NTP).
-* Every captured sample is stamped with the host's clock. Each laptop plays that sample exactly **Sync delay** milliseconds later
-  (e.g. 60 ms), on its own clock, taking its own sound card's output latency into account. A tiny speed correction (under 0.4 %,
-  inaudible) absorbs clock drift. Actual alignment depends on both audio devices and calibration.
-* The **Sync delay** is what makes it robust: packets have that long to arrive. On a cable 40 ms is plenty; on Wi-Fi use 90-160 ms.
+Use a trusted private network. DualSync sends unencrypted audio and accepts local listeners without pairing. All audio on the captured output can be heard on connected devices, including notifications. Use **Stop sharing** to end transmission. The app leaves adapter settings, IP addresses, DNS and network sharing alone.
 
-## Two ways to run the host
+## Calibrate the speakers
 
-| | Direct (default) | Cable mode (optional) |
-|---|---|---|
-| This PC's own sound | plays normally, immediately | played by DualSync with the same delay as the client |
-| Needs | nothing | free virtual cable driver (VB-CABLE) |
-| Sync delay | small (cable profile about 40 ms): it should roughly match this PC's own output delay, so you calibrate it by ear (below) | both laptops target the same delay (e.g. 100–160 ms) |
-| Left/Right on THIS PC | use Windows' own Balance (button in the app) | done by DualSync |
-| Video | stays in step | audio lags video by the delay (VLC has an audio-delay setting; browsers do not) |
+1. Connect exactly one receiver. Leave **Settings → Clock sync** enabled on the receiver and **Routing → Test signal** off on the host. Let the clocks settle.
+2. Pause other audio and set both speakers to a comfortable volume. Put a microphone connected to the host near the listening position. A built-in microphone also works if it can hear both speakers.
+3. On the host, open **Calibration**, select the microphone and choose **Measure & apply**. Stay quiet for about nine seconds. Cancel at any time.
+4. DualSync plays four pairs of short sweeps. The receiver copy has a known delay of 650 ms during the test. The app subtracts that delay from the measured spacing. At least three pairs must agree within 5 ms. An unsuccessful test leaves the profile unchanged.
+5. Wait for clock lock after the adjustment, then run the test again to check the remaining gap. **Undo correction** restores the prior trim. You can also use **Profiles → Undo test**.
 
-**Cable mode setup (host only):** install VB-CABLE, set Windows' default playback device to "CABLE Input", then in DualSync
-Host -> Synchronization tick "Also delay this PC's own sound", choose **CABLE Input** under *Capture from* and your real speakers
-under *Play on*. (Never the same device for both - the app refuses, it would feed back.)
+The app reads the mic only during a test. Microphone samples stay in memory on the host. The test stores the timing result, not a recording. If the test cannot hear both speakers, check Windows desktop microphone permissions, disable microphone noise suppression for the test if necessary, and move the mic closer to the quieter speaker.
 
-## Using a direct Ethernet cable (recommended)
+For manual adjustment, use **Overview → Fine tuning**. Each minus press moves the selected receiver 1 ms earlier. Each plus press moves it 1 ms later. Changes are saved automatically. The scale spans −300 to +300 ms, subject to available playback time. **Reset** sets the trim to zero. If the receiver sounds late, use minus. Use **Routing → Test signal → Clicks** before starting a session to check by ear. Turn it off again before microphone testing.
 
-1. Plug one cable between the two laptops (a normal cable works; modern network cards auto-detect). Keep Wi-Fi on for internet.
-2. DualSync can use an IPv6 link-local address (`fe80::`) while Windows assigns a `169.254.x.x` IPv4 address. Leave Internet Connection Sharing and Mobile Hotspot off for a dedicated audio cable.
-3. **DualSync notices the cable while it is open.** The Host and Client pages show **Connected by cable (Ethernet, 169.254.x.x)**, and
-   the sidebar shows "Direct cable". While the cable is still getting its address it says "Cable plugged in - Windows is assigning an
-   address". Unplug it and the app goes back to **Wireless** by itself.
-4. **Two delay profiles:** the host keeps one sync delay for the cable (default 40 ms) and one for wireless (default 100 ms). In
-   *Connection type -> Automatic* (default) it switches between them the moment the cable is plugged in or removed, and tells the client.
-   You can force either profile. The delay box always edits the profile that is active ("Delay (cable)" / "Delay (wireless)").
-5. **Automatic connection.** When a cable appears while DualSync is open (or was already plugged in when it started), a laptop that is
-   not streaming looks for a DualSync host on the cable every few seconds for two minutes (the host may start streaming a little
-   later) and **connects by itself** when it finds exactly one. Turn that off in Settings -> "Connect automatically when a host is found
-   on a direct cable". The other laptop only has to press Start Streaming. A client shows "Cable not connected - plug it in" if the
-   cable is pulled, and reconnects by itself when it is back.
-6. The firewall rule covers this link (your local subnet only, any network type; Windows calls a direct cable a "public" network).
+The receiver keeps an offset for each Windows playback endpoint. The host keeps a separate offset for each pair of outputs, playback mode and network profile. The two offsets add together. Use **Profiles** to review, edit or forget a saved timing. Calibrate one pair at a time before connecting several receivers.
 
-A cable into a **router** (Ethernet with a gateway) is shown as "Wired network" and uses the wireless profile, because the other laptop
-may still be on Wi-Fi. Virtual adapters (WSL, Hyper-V, VPN, VirtualBox, hotspot) are ignored.
+## Choose the right playback path
 
-## Automatic lowest safe delay
+| Mode | What happens | When to use it |
+| --- | --- | --- |
+| Direct | Windows plays the host immediately. DualSync captures that output and sends it over the network. | Easiest setup. Calibration can advance the receiver only as far as its spare buffer permits. |
+| Delayed host | DualSync schedules the host and receivers together. It can hold the faster speaker back. | Best option when an echo remains, especially with Bluetooth or variable Wi-Fi delay. Audio also lags video by the buffer time. |
 
-The minimum delay is not zero: sound has to be captured, sent, and be at the sound card one buffer before it is heard, so the floor is
-about *the client's sound-card latency + the network (well under 1 ms on a cable) + one 10 ms callback + a small safety margin*, typically
-30-50 ms in shared mode. DualSync finds that floor by itself: every second each client reports its **headroom** (the spare audio it had
-beyond what the sound card needed, minimum over the last few seconds) and any late/lost packets, and the host
+To delay the host, install a virtual audio cable such as [VB-CABLE](https://vb-audio.com/Cable/) on the host only. Route Windows playback to **CABLE Input**. Stop sharing, open **Routing**, enable **Delay this laptop too**, choose **CABLE Input** for capture and choose the physical speakers for playback. Keep those devices separate to avoid feedback. Start sharing again, connect the receiver and recalibrate. Disable any other route that plays a second undelayed copy. Return Windows playback to the speakers after using the virtual cable.
 
-* raises the delay by 8 ms at once if a packet is late/lost or headroom drops below 6 ms,
-* lowers it (by half the surplus, 2-10 ms, at most once every 12 s) while headroom stays above 22 ms,
-* and remembers the result for the next start.
+A virtual audio cable and a physical Ethernet cable serve different purposes. Both playback modes work on Wi-Fi. A direct Ethernet connection can use IPv6 link-local addresses while Windows assigns IPv4. **Routing → Link profile** switches between a 40 ms direct cable default and a 100 ms Wi-Fi or router default. The optional cable auto-connect feature looks for one host for up to two minutes after the cable is detected.
 
-With the cable option ("Also delay this PC's own sound") it can lower the delay to the true floor. In direct mode (this PC's own sound is
-not delayed) it only ever **raises** the delay, never below the value you set, because lowering it would play the other laptop before
-this laptop's own un-delayed sound. A smaller **Device buffer** (Settings, default 20 ms) lowers the floor; there is no compression, so no
-codec delay is added. Turn it off with the checkbox on the Host page.
+## Read the dashboard
 
-## Network safety
-
-DualSync reads adapter information to show link status and uses UDP port 47800 by default.
-It leaves adapter settings, IP addresses, DNS, DHCP, routes and Windows sharing settings alone.
-The installer or Settings page can request a local-subnet firewall rule with your approval.
-The self-test scans the source and scripts for common commands that change networking.
-
-A warning for `192.168.137.1` means Windows Internet Connection Sharing or Mobile Hotspot may be active.
-Use **Settings → Copy diagnostics** to review the adapter names and addresses before changing anything.
-Sharing is optional for other uses and unnecessary for a dedicated DualSync cable.
-
-## Left / Right / Mono
-
-* Host page -> *This laptop*: Stereo, Left only, Right only, or Mono. The other laptop is told the **opposite** automatically
-  (Left <-> Right; Mono and Stereo stay the same). On the client you can override it (Client -> Plays).
-* Left/Right/Mono send that sound to **both** speakers of the laptop. Put the laptops left and right of you.
-* In *direct* mode the host laptop plays whatever Windows plays, so to make it play only one side use Windows' balance (button
-  "Open Windows sound settings" -> your speakers -> Properties -> Levels -> Balance). **Check afterwards that the other laptop
-  still gets both channels** - if it goes silent, Windows' balance affects the captured audio on your driver; use cable mode instead.
-
-## Lining the laptops up (calibration, 2 minutes)
-
-The software can't see your speakers, so each laptop's real output delay (drivers, Bluetooth, speaker DSP) is estimated, not known.
-Finish by ear:
-1. Host: set *Test signal* to **Clicks**, press Start Streaming. The host plays a click once a second like any program would.
-2. Client: Connect. If you hear two clicks, move **Fine adjust** until they merge into one: if the client's click comes *after*
-   the host's, move left (negative); if before, right. Changes apply instantly.
-3. Switch the test signal off. The adjustment is remembered per laptop.
-
-What to expect: the *measured* clock agreement is shown on the client (Clock offset, Link round trip, Sync error). On a cable the
-round trip is well under 1 ms. Whether the **sound** is aligned depends on the sound cards, which is why step 2 exists; I won't claim
-a number like "under 10 ms" until you have confirmed it with the clicks (a phone recording of both laptops shows it clearly).
-
-## Settings and tray
-
-Port, packet size, capture/device buffers, start with Windows, start minimized, keep running in the tray, auto-reconnect, firewall
-button, "Copy diagnostics", log folder, and a switch for clock-synchronized playback (off = simple buffering without alignment).
-Everything is saved automatically to `%APPDATA%\DualSync`. Closing the window keeps DualSync in the tray (right-click -> Exit).
+- **Level** shows recent peak amplitude. **Timing** charts the receiver's estimated error against its playback schedule. The graph is limited to ±5 ms. The numerical readout shows the full reported value. A microphone test measures the actual audible difference.
+- **Round trip** shows a clock probe's return time. **Headroom** is the spare audio buffer. Low headroom or rising late, lost or underrun counters point to a need for more delay.
+- **Drift correction** shows the small change in playback rate in parts per million. Under **Routing**, choose Adaptive for variable conditions, Gentle for a slower response or Responsive for faster correction. Limit correction between 500 and 4,000 ppm. The setting affects scheduled playback on that computer.
+- **Channel assignment** supports stereo, mono, left or right. Assign left to a delayed host and use Follow host on the receiver for right. Direct playback uses Windows' own channel balance.
 
 ## Troubleshooting
 
-* **No host found:** start streaming on the host first; same network; use the cable address; run Settings -> Allow through Windows
-  Firewall on the host; or type the address.
-* **Lost / late / underruns climb on the client:** raise the Sync delay on the host (cable 40-60, Wi-Fi 90-160).
-* **Internet stopped working / an adapter has 192.168.137.1:** see [Network safety](#network-safety) to check for Windows sharing.
-* **Client says "Syncing clocks" for long:** the link is dropping packets; check cable/Wi-Fi.
-* **Host meter empty while audio plays:** the app plays to a different device than Windows' default, or uses exclusive mode.
-* **Crackling:** raise Device buffer (Settings) or the Sync delay; close CPU-heavy programs.
-* **"Capture and playback are the same device":** cable mode needs two different devices (cable + speakers).
-* Settings -> **Copy diagnostics** collects version, settings, devices, addresses, stats and the recent log.
+- **No host found** — Check private network access, Wi-Fi isolation, the UDP port and **Settings → Allow through Windows Firewall**. The firewall option asks before changing the rule.
+- **Two clicks remain** — Check for a second audio route. If direct mode reports limited correction, use delayed host playback. Increase the network delay if the buffer keeps running dry.
+- **No sound** — Check the Windows default output, microphone and speaker choices, the receiver's volume, and exclusive audio mode. Stop before changing devices in Routing. Refresh the device list if needed.
+- **Diagnosis** — **Activity** provides logs and a copy diagnostics button. Check for local addresses and device information before sharing diagnostics. Settings and rolling logs are under `%APPDATA%\DualSync`.
 
-## Project layout
+## Build and test
 
-```
-Install-DualSync.bat        double-click installer (calls scripts\install.ps1)
-scripts\                    install.ps1, uninstall.ps1, build.ps1, publish-portable.ps1
-src\DualSync.Core\          protocol, clock sync, scheduled playout, host/client networking, discovery (no dependencies)
-src\DualSync.Audio\         WASAPI loopback capture + playback with exact output-latency probing (NAudio.Wasapi)
-src\DualSync.Gui\           the Windows app (WinForms): window, tray, settings, engine
-tests\DualSync.SelfTest\    self-test, no sound card needed: dotnet run --project tests\DualSync.SelfTest -c Release
+With the .NET 8 SDK on Windows, run these commands from the repository root.
+
+```powershell
+dotnet build DualSync.sln -c Release
+dotnet run --project tests/DualSync.SelfTest -c Release
+.\scripts\publish-portable.ps1
+.\dist\DualSync.exe --check-ui
 ```
 
-Transport: UDP, 5 ms packets (992 bytes), 16-bit 48 kHz stereo (~1.6 Mbit/s per client), several clients supported, automatic
-reconnect, discovery by UDP broadcast. No encryption: use trusted networks.
+The source installer, **Install-DualSync.bat**, builds from the repository and can install the .NET SDK. For a release installer, publish into `publish/` using the flags in [build.yml](.github/workflows/build.yml), then run `scripts/build-installer.ps1` with Inno Setup 7 installed.
 
-## Verification
+A push to main publishes a stable version only if the commit message is exactly `Release DualSync vX.Y.Z` with the version from the project file and matching release notes in `docs/releases/`. Tag pushes must match the project version. The Windows build and the installation tests must pass first. Normal builds produce a GitHub Actions artifact.
 
-The [Windows build of the 1.2.2 code](https://github.com/sethun-r/dualsync/actions/runs/49005171264) passed all 106 self-test checks. Settings, navigation and scrolling passed simulated layout checks at 100%, 125%, 150% and 200%. Native Windows DPI changes, physical audio synchronization, the tray and installation still need confirmation. See the [Windows checklist](CURRENT_STATE.md).
-
-## Developing
-
-* Needs the .NET 8 SDK. `dotnet run --project tests/DualSync.SelfTest -c Release` runs the self-test (any OS, no sound card).
-* `scripts\build.ps1` builds everything; `scripts\publish-portable.ps1` makes `dist\DualSync.exe`.
-* GitHub Actions (`.github/workflows/build.yml`) runs the self-test and builds `DualSync.exe` for pushes to `main` and pull requests. Tags beginning with `v` trigger a release build.
-
-## Credits
-
-DualSync by **T4X**. Windows audio uses [NAudio](https://github.com/naudio/NAudio) by Mark Heath (MIT licence).
+The packaged UI check uses temporary defaults and opens all six pages at two window sizes. Exit other copies of DualSync first. See [CURRENT_STATE.md](CURRENT_STATE.md) for hardware checks and implementation details.

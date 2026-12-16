@@ -268,6 +268,10 @@ function render(){
   $('connectionHelp').textContent=host?(run?'Host address  ·  '+(link.address||'See Routing')+'  /  UDP '+config.port:
     'Start sharing, then select Receiver on the other laptop.'):(c?.error||'Play Windows audio from a host on the same network.');
   peers(h,c);
+  if(r && !host && c?.hostDelayMs > 0 && r.targetMs !== c.hostDelayMs+r.trimMs)
+    $('connectionHelp').textContent='Trim limited by the current host delay. Increase the delay in Routing on the host.';
+  if(r && host && !h?.playsLocally && r.targetMs !== h?.syncDelayMs+r.trimMs)
+    $('connectionHelp').textContent='Trim limited by direct playback. For more range, delay the host in Routing.';
   metric('rtt',rtt,1,rtt>30);metric('headroom',head,0,Number.isFinite(head)&&head<6);
   metric('error',err,2,Math.abs(err)>3);metric('speed',speed,0);
   $('session').hidden=!run;

@@ -128,13 +128,15 @@ namespace DualSync.Gui
                 _lastStamp = Stopwatch.GetTimestamp();
                 try
                 {
+                    string captureId = "";
                     if (s.HostPlaysLocally)
                     {
                         // Cable mode: this PC's apps play into a virtual cable; DualSync captures the cable and plays it on the real
                         // speakers after the same delay the clients use. Capturing and playing on the SAME device would feed back.
-                        string capId = ResolveId(s.CaptureDeviceId), outId = ResolveId(s.OutputDeviceId);
-                        if (capId == outId)
-                            throw new InvalidOperationException("Capture and playback are the same device, which would create a feedback loop.\r\nChoose the virtual cable as the capture device and your real speakers as the playback device (Host page).");
+                        captureId = ResolveId(s.CaptureDeviceId);
+                        string outId = ResolveId(s.OutputDeviceId);
+                        if (captureId == outId)
+                            throw new InvalidOperationException("Capture and playback are the same device, which would create a feedback loop.\r\nChoose the virtual cable as the capture device and your real speakers as the playback device in Routing.");
                         var po = new SyncPlayout { DelayMs = delay, Mode = role };
                         ApplyDrift(po, s);
                         po.SetOffset(true, 0);
@@ -155,7 +157,7 @@ namespace DualSync.Gui
                     }
                     else
                     {
-                        var cap = new LoopbackCapture(host, s.CaptureMs, s.HostPlaysLocally ? ResolveId(s.CaptureDeviceId) : "")
+                        var cap = new LoopbackCapture(host, s.CaptureMs, captureId)
                             { RequireSelectedDevice = s.HostPlaysLocally };
                         _capture = cap;
                         cap.Log += m => AppLog.Write(m);
@@ -167,10 +169,10 @@ namespace DualSync.Gui
                         if (testTone)
                         {
                             // played like any app, on the device that is being captured, so it is streamed (and, in direct mode, heard here) like real audio
-                            var tp = new AudioPlayer(new TestSignalSource(s.TestSignal == "Clicks"), 30, s.HostPlaysLocally ? s.CaptureDeviceId : "");
+                            var tp = new AudioPlayer(new TestSignalSource(s.TestSignal == "Clicks"), 30, captureId) { RequireSelectedDevice = s.HostPlaysLocally };
+                            _testPlayer = tp;
                             tp.Log += m => AppLog.Write(m);
                             tp.Start();
-                            _testPlayer = tp;
                             AppLog.Write("test " + (s.TestSignal == "Clicks" ? "clicks" : "tone") + " playing on '" + tp.DeviceName + "'");
                         }
                     }
@@ -230,8 +232,11 @@ namespace DualSync.Gui
 
         static string ResolveId(string id)
         {
-            using (var en = new NAudio.CoreAudioApi.MMDeviceEnumerator())
-            using (var d = AudioDevices.Open(en, id, null)) return d.ID;
+            using var en = new MMDeviceEnumerator();
+            using var device = en.GetDevice(id);
+            if (device.DataFlow != DataFlow.Render || device.State != DeviceState.Active)
+                throw new InvalidOperationException("Choose two active playback devices in Routing.");
+            return device.ID;
         }
 
         public static ChannelMode ParseRole(string role)
@@ -527,7 +532,7 @@ namespace DualSync.Gui
             sb.AppendLine("DualSync diagnostics  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             sb.AppendLine("version: " + typeof(Engine).Assembly.GetName().Version);
             sb.AppendLine("os: " + RuntimeInformation.OSDescription + "   runtime: " + RuntimeInformation.FrameworkDescription);
-            sb.AppendLine("sync: clock-synchronized scheduled playout (set Settings > Behaviour to use simple buffering instead)");
+            sb.AppendLine("sync: clock-synchronized scheduled playout (turn off Clock sync in Settings for simple buffering)");
             sb.AppendLine();
             sb.AppendLine("settings:");
             sb.AppendLine(JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true }));
