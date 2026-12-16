@@ -76,6 +76,8 @@ public sealed class LoopbackCapture : IDisposable
     readonly int _captureBufferMs;
 
     public string DeviceName { get; private set; } = "";
+    public string EndpointId { get; private set; } = "";
+    public bool RequireSelectedDevice { get; init; }
     public string FormatText { get; private set; } = "";
     /// <summary>Capture buffer actually in use (the requested size, or a larger fallback if the driver refused it).</summary>
     public int CaptureBufferMs { get; private set; }
@@ -102,7 +104,10 @@ public sealed class LoopbackCapture : IDisposable
         try
         {
             _device = AudioDevices.Open(_enumerator, _deviceId, msg => Log?.Invoke(msg));
+            if (RequireSelectedDevice && _device.ID != _deviceId)
+                throw new InvalidOperationException("The selected audio device disconnected. Reconnect it or choose a different device.");
             DeviceName = _device.FriendlyName;
+            EndpointId = _device.ID;
 
             // Keep the render endpoint "awake" so loopback keeps delivering (silent) packets.
             var mix = _device.AudioClient.MixFormat;

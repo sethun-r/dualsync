@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using DualSync.Audio;
+using DualSync.Core;
+
+namespace DualSync.Gui;
+
+public sealed record SpeakerRoute(string Key, string Label, int TrimMs, int TargetMs, double HeadroomMs,
+    PeerTelemetry Peer = null, uint Late = 0, uint Lost = 0);
+public sealed record TestOutcome(double GapMs, int Pairs, double SpreadMs, int Before, int TrimMs, bool Limited);
+
+public sealed partial class Engine
+{
+    volatile bool _measuring;
+    string _routeSignature = "";
+    public int HostCushion => _hostPo?.AdjustMs ?? 0;
+    static void ApplyDrift(SyncPlayout po, AppSettings s)
+    {
+        if (po == null) return;
+        po.Response = Enum.Parse<DriftMode>(s.Drift);
+        po.LimitPpm = s.DriftLimit;
+    }
+
+    // Called on the window thread, including while minimized. The network and
+    // audio callbacks never read or mutate the settings collection.
+    public List<SpeakerRoute> Routes(AppSettings s)
+    {
+        var routes = new List<SpeakerRoute>();
+        if (!_running) return routes;
+        ApplyDrift(_hostPo ?? _po, s);
+        if (_mode == AppMode.Client)
+        {
+            var rx = _rx;
+            var po = _po;
+            if (po == null || rx == null || rx.Speaker == 0) return routes;
+            string key = SpeakerTiming.ClientKey(rx.Speaker);
+            string name = _player?.DeviceName ?? "This speaker";
+            if (s.ClientAdjustMs != 0)
+            {
+                // Migrate the 1.x global offset only to the first physical speaker.
+                if (!s.Profiles.Any(p => p.Key == key))
+                    s.Profiles.Add(new(key, name, s.ClientAdjustMs, DateTime.UtcNow));
+                s.ClientAdjustMs = 0;
+                SettingsStore.Save(s);
+            }
+            int trim = s.Profiles.FirstOrDefault(p => p.Key == key)?.TrimMs ?? 0;
+            po.AdjustMs = Math.Max(10 - po.DelayMs, trim);
+            routes.Add(new(key, name, trim, po.DelayMs + po.AdjustMs, po.GetStats().HeadroomMs));
+            return routes;
+        }
+
+        var host = _host;
+        var local = _hostPlayer;
+        if (host == null || _capture == null) return routes;
+        bool cable = LinkProfile.IsCable(s, GetLink());
+        string output = local?.EndpointId ?? _capture.EndpointId;
+        ulong reference = SpeakerTiming.Id(Environment.MachineName, output);
+        var trims = new Dictionary<ulong, int>();
+        foreach (var client in host.GetClients())
+        {
+            var peer = client.Telemetry;
+            if (peer == null || reference == 0) continue;
+            string key = SpeakerTiming.PairKey(reference, peer.Speaker, _hostLocal, cable);
+            string label = (local?.DeviceName ?? _capture.DeviceName) + "  /  " + client.Name + " · " + peer.Speaker.ToString("X16")[^4..];
+            int trim = s.Profiles.FirstOrDefault(p => p.Key == key)?.TrimMs ?? 0;
+            trims[peer.Speaker] = trim;
+            routes.Add(new(key, label, trim, 0, client.HeadroomMs, peer, client.Late, client.Lost));
+        }
+        string signature = string.Join(",", routes.Select(r => r.Key + "/" + r.TrimMs));
+        if (_routeSignature != signature)
+        {
+            int extra = SpeakerTiming.Cushion(trims.Values, _hostLocal);
+            if (_hostPo != null) _hostPo.AdjustMs = extra;
+            host.SetSpeakerOffsets(extra, trims);
+            _routeSignature = signature;
+        }
+        return routes.Select(r => r with { TargetMs = host.TargetFor(r.Peer.Speaker) }).ToList();
+    }
+
+    public string TestBlocker(List<SpeakerRoute> routes)
+    {
+        if (!_running || _mode != AppMode.Host || _capture == null) return "Start sharing on the host to measure both speakers.";
+        if (_toneMode) return "Stop sharing, turn the test signal off and start sharing again.";
+        if (_host.ClientCount != 1) return "Connect exactly one receiver for this test.";
+        if (routes.Count != 1) return "Use DualSync 2 on both PCs with clock sync on. Wait for a speaker report.";
+        var r = routes[0];
+        if (!r.Peer.Locked || r.Peer.TargetMs != r.TargetMs || !double.IsFinite(r.HeadroomMs) ||
+            Math.Abs(r.Peer.ErrorMs) > 0.8 || (_hostPo != null && Math.Abs(_hostPo.GetStats().ErrorMs) > 0.8))
+            return "Wait for clock lock and the last timing change to settle.";
+        if (r.HeadroomMs < 3) return "Increase the sync delay and wait for the buffer to fill.";
+        return "";
+    }
+
+    public async Task<TestOutcome> MeasureRoom(AppSettings s, CancellationToken token)
+    {
+        var routes = Routes(s);
+        string reason = TestBlocker(routes);
+        if (reason != "" || _measuring) throw new InvalidOperationException(reason);
+        var host = _host;
+        var before = routes.Single();
+        int delay = host.SyncDelayMs;
+        uint stream = host.StreamId;
+        var render = _capture.EndpointId;
+        var mic = s.MicrophoneId;
+        _measuring = true;
+        try
+        {
+            host.SetProbeDelay(true);
+            var result = await Task.Run(() => RoomMeasurement.RunAsync(mic, render, token), token);
+            token.ThrowIfCancellationRequested();
+            var after = Routes(s);
+            if (_host != host || stream != host.StreamId || delay != host.SyncDelayMs ||
+                TestBlocker(after) != "" || before.Key != after[0].Key || before.TrimMs != after[0].TrimMs ||
+                before.Peer.TrimMs != after[0].Peer.TrimMs || before.Peer.Underruns != after[0].Peer.Underruns ||
+                before.Late != after[0].Late || before.Lost != after[0].Lost)
+                throw new InvalidOperationException("The audio path changed or dropped packets. Try again when the connection is steady.");
+            int trim = SpeakerTiming.Correct(before.TrimMs, result.GapMs, _hostLocal,
+                Math.Min(before.HeadroomMs, after[0].HeadroomMs), delay);
+            bool limited = Math.Abs(trim - before.TrimMs + result.GapMs) > 0.51;
+            s.Profiles.RemoveAll(x => x.Key == before.Key);
+            s.Profiles.Add(new(before.Key, before.Label, trim, DateTime.UtcNow, result.GapMs, result.Pairs, before.TrimMs));
+            SettingsStore.Save(s);
+            Routes(s);
+            AppLog.Write($"Microphone test: receiver gap {result.GapMs:F1} ms, {result.Pairs} pairs, trim {trim} ms.");
+            return new(result.GapMs, result.Pairs, result.SpreadMs, before.TrimMs, trim, limited);
+        }
+        finally
+        {
+            host.SetProbeDelay(false);
+            _measuring = false;
+        }
+    }
+}

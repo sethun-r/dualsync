@@ -20,15 +20,21 @@ static class H
     public static void Info(string s) => Console.WriteLine($"        {s}");
 }
 
-static class Program
+static partial class Program
 {
     const int PF = Protocol.DefaultPacketFrames; // 240
 
     // On Windows, Thread.Sleep(1) would otherwise sleep ~15 ms; ask for 1 ms timers like the real app does.
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
 
-    static int Main()
+    static bool skipAdapters;
+    static int Main(string[] args)
     {
+        skipAdapters = args.Contains("--skip-adapter-enumeration");
+        if (skipAdapters) H.Info("Skipping two live adapter enumeration checks in a restricted environment.");
+        TestCalibration();
+        TestSpeakers();
+        if (args.Contains("--timing-only")) return H.Failures;
         try { timeBeginPeriod(1); } catch { }
         var sw = Stopwatch.StartNew();
         TestProtocol();
@@ -529,6 +535,7 @@ static class Program
             "scan finds the running host with its name and port");
         var none = HostDiscovery.Scan(FreePort(), 400, new[] { IPAddress.Loopback });
         H.Check(none.Count == 0, "scan of a port with no host returns nothing");
+        if (skipAdapters) return;
         var targets = HostDiscovery.DefaultTargets();
         H.Check(targets.Contains(IPAddress.Broadcast), $"default targets include the limited broadcast address ({targets.Count} total)");
     }
@@ -787,7 +794,7 @@ static class Program
         H.Check(s.Kind == LinkKind.WiredNetwork, "router Ethernet with an IPv6 link-local address is still a wired network, not a direct cable");
         H.Check(NetLink.Classify(Array.Empty<AdapterInfo>()).Kind == LinkKind.None, "no adapters -> none");
         H.Check(!NetLink.LooksVirtual("Ethernet 2", "Realtek PCIe GbE Family Controller") && NetLink.LooksVirtual("Ethernet", "VirtualBox Host-Only Ethernet Adapter"), "virtual-adapter name check");
-        H.Check(NetLink.ReadAdapters() != null, "reading this machine's real adapters works");
+        if (!skipAdapters) H.Check(NetLink.ReadAdapters() != null, "reading this machine's real adapters works");
     }
 
     /// <summary>

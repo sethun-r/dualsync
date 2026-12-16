@@ -74,7 +74,7 @@ try {
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DualSync'
     New-Item -Path $key -Force | Out-Null
     Set-ItemProperty -Path $key -Name DisplayName -Value 'DualSync'
-    Set-ItemProperty -Path $key -Name DisplayVersion -Value '1.2.2'
+    Set-ItemProperty -Path $key -Name DisplayVersion -Value '2.0.0'
     Set-ItemProperty -Path $key -Name Publisher -Value 'DualSync'
     Set-ItemProperty -Path $key -Name InstallLocation -Value $installDir
     Set-ItemProperty -Path $key -Name DisplayIcon -Value (Join-Path $installDir 'DualSync.exe')

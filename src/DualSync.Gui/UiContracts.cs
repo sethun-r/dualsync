@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DualSync.Core;
 
 // Plain data classes and the engine interface shared by the window code and the audio engine.
 // Written in conservative C# so the window code can also be compile-checked with Mono outside Windows.
@@ -16,7 +17,7 @@ namespace DualSync.Gui
 
     public class AppSettings
     {
-        public string LastMode { get; set; } = "Client";
+        public string LastMode { get; set; } = "Host";
         public int Port { get; set; } = 47800;
         public int PacketMs { get; set; } = 5;
         public int CaptureMs { get; set; } = 10;
@@ -36,6 +37,10 @@ namespace DualSync.Gui
         public string HostRole { get; set; } = "Stereo";
         public string ClientRole { get; set; } = "Auto";
         public int ClientAdjustMs { get; set; } = 0;
+        public string Drift { get; set; } = "Adaptive";
+        public int DriftLimit { get; set; } = 4000;
+        public string MicrophoneId { get; set; } = "";
+        public List<SpeakerProfile> Profiles { get; set; } = new();
         public string TestSignal { get; set; } = "Off";
         public int VolumePercent { get; set; } = 100;
         public string ManualHost { get; set; } = "";

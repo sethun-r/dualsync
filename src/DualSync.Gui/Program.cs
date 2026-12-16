@@ -31,10 +31,11 @@ namespace DualSync.Gui
                 };
                 AppDomain.CurrentDomain.UnhandledException += (s, e) => AppLog.Write("fatal error: " + e.ExceptionObject);
 
-                AppSettings settings = SettingsStore.Load();
+                bool checkUi = Array.IndexOf(args, "--check-ui") >= 0;
+                AppSettings settings = checkUi ? new AppSettings { AutoConnectCable = false, CloseToTray = false } : SettingsStore.Load();
                 bool minimized = Array.IndexOf(args, "--minimized") >= 0 || settings.StartMinimized;
                 var engine = new Engine();
-                var form = new MainForm(engine, settings, minimized);
+                var form = new MainForm(engine, settings, minimized, checkUi);
 
                 var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DualSync.Show");
                 var waiter = new Thread(() => { while (true) { showEvent.WaitOne(); form.RequestShow(); } });
@@ -42,6 +43,7 @@ namespace DualSync.Gui
                 waiter.Start();
 
                 Application.Run(form);
+                if (checkUi) return form.CheckPassed ? 0 : 1;
             }
             return 0;
         }

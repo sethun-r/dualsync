@@ -40,6 +40,8 @@ public sealed class ClientReceiver : IDisposable
     volatile uint _streamId;
 
     public event Action<bool>? ConnectionChanged;
+    long _speaker;
+    public ulong Speaker { get => (ulong)Interlocked.Read(ref _speaker); set => Interlocked.Exchange(ref _speaker, (long)value); }
     public string? LastError { get; private set; }
     public HelloAckInfo? HostInfo { get; private set; }
     public IPEndPoint? HostEndpoint => _hostEp;
@@ -117,6 +119,16 @@ public sealed class ClientReceiver : IDisposable
                         late = (uint)Math.Min(ss.Late, uint.MaxValue); lost = (uint)Math.Min(ss.Lost, uint.MaxValue);
                     }
                     int len = Protocol.WriteHello(buf, _clientId, _clientName, hr, late, lost);
+                    ulong speaker = Speaker;
+                    if (_sync != null && speaker != 0)
+                    {
+                        var stats = _sync.GetStats();
+                        var link = GetStats();
+                        var telemetry = new PeerTelemetry(speaker, stats.Locked && link.ClockValid, link.RttUs / 1000d,
+                            link.JitterMs, stats.ErrorMs, (int)Math.Round(stats.SpeedPpm), _sync.AdjustMs,
+                            _sync.DelayMs, (uint)Math.Min(stats.Underruns, uint.MaxValue));
+                        len = telemetry.Append(buf, len);
+                    }
                     _socket!.SendTo(buf, 0, len, SocketFlags.None, _hostEp!);
                     sinceHello = 0;
                 }

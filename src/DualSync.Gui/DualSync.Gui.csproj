@@ -9,7 +9,7 @@
     <AssemblyName>DualSync</AssemblyName>
     <RootNamespace>DualSync.Gui</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.2.2</Version>
+    <Version>2.0.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>DualSync</Product>
     <Company>DualSync</Company>
@@ -19,7 +19,14 @@
     <NoWarn>$(NoWarn);CA1416;SYSLIB1054;WFO1000</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3650.58" />
+    <EmbeddedResource Include="Studio/*" />
     <ProjectReference Include="..\DualSync.Audio\DualSync.Audio.csproj" />
     <ProjectReference Include="..\DualSync.Core\DualSync.Core.csproj" />
   </ItemGroup>
+  <Target Name="OnlyWinFormsWebView" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 </Project>

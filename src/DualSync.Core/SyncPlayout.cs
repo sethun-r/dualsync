@@ -28,8 +28,9 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
     const int MaxPacketFrames = 512;
     const double FramesPerUs = Protocol.SampleRate / 1e6;
     const double HardThresholdFrames = 1200;   // 25 ms
-    const double MaxRatioDelta = 0.004;
-    const double TauSeconds = 1.5;
+    public volatile DriftMode Response = DriftMode.Adaptive;
+    public volatile int LimitPpm = 4000;
+    double _jitterMs;
 
     readonly object _lock = new();
     readonly short[]?[] _slots = new short[Cap][];
@@ -85,7 +86,7 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
         _pf = h.Frames;
         _newestSeq = h.Seq;
         _newestEnd = h.FrameIndex;
-        _errFilt = 0;
+        _errFilt = _jitterMs = 0;
         _ratio = 1.0;
         _winMin = double.MaxValue; _headroom = double.NaN; _winReads = 0;
     }
@@ -163,7 +164,7 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
             if (!_cursorOk)
             {
                 _pos = target;
-                _errFilt = 0;
+                _errFilt = _jitterMs = 0;
                 _ratio = 1.0;
                 _checkedK = (long)Math.Floor((target - _fi0) / _pf) - 1;
                 _cursorOk = true;
@@ -173,14 +174,18 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
             if (Math.Abs(err) > HardThresholdFrames)
             {
                 _pos = target;
-                _errFilt = 0;
+                _errFilt = _jitterMs = 0;
                 _hard++;
                 _checkedK = (long)Math.Floor((target - _fi0) / _pf) - 1;
             }
-            else _errFilt += (err - _errFilt) * 0.1;
-
-            double e = Math.Abs(_errFilt) < 3.0 ? 0.0 : _errFilt;
-            _ratio = 1.0 - Math.Clamp(e / (Protocol.SampleRate * TauSeconds), -MaxRatioDelta, MaxRatioDelta);
+            else
+            {
+                // Time-based filtering is invariant to the WASAPI callback size.
+                double dt = frames / (double)Protocol.SampleRate;
+                _errFilt += (err - _errFilt) * (1 - Math.Exp(-dt / 0.095));
+                _jitterMs += (Math.Abs(err - _errFilt) / 48 - _jitterMs) * (1 - Math.Exp(-dt / 0.4));
+            }
+            _ratio = SpeakerTiming.Rate(Response, _errFilt / 48, _jitterMs, LimitPpm);
 
             // Headroom: how much audio beyond what this callback consumes is already in hand. Its minimum over ~5 s is how close the
             // stream came to running dry, i.e. how much the sync delay could be reduced - or must be raised.
