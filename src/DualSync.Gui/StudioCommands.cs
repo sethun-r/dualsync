@@ -111,12 +111,32 @@ public sealed partial class MainForm
                             if (section.hidden || !section.offsetWidth || main.scrollWidth > main.clientWidth + 2) return false;
                         }
                         nav[0].click();
-                        return true;
+                        const saved = state;
+                        const warning = document.getElementById('audioWarning');
+                        try {
+                            const host = {clients:[], playsLocally:true, localHeadroomMs:18, syncDelayMs:164,
+                                audioProblem:"Playback on 'Speakers' is busy (0x8889000A). Close apps using exclusive audio."};
+                            state = {...saved, running:true, host};
+                            render();
+                            if (warning.hidden || !warning.textContent.includes('Speakers') ||
+                                document.getElementById('badge').textContent !== 'Retrying') return false;
+                            host.audioProblem = '';
+                            host.bufferLimited = true;
+                            render();
+                            if (warning.hidden || !warning.textContent.includes('limit') ||
+                                !document.getElementById('liveDetails').textContent.includes('Host headroom')) return false;
+                            host.bufferLimited = false;
+                            render();
+                            return warning.hidden && document.getElementById('badge').textContent === 'On air';
+                        } finally {
+                            state = saved;
+                            render();
+                        }
                     })()
                     """);
                 if (passed != "true") throw new InvalidOperationException($"Dashboard verification failed at {width}px ({passed}).");
             }
-            AppLog.Write("Dashboard ready and navigation verified");
+            AppLog.Write("Dashboard navigation, audio warnings and recovery verified");
             CheckPassed = true;
         }
         catch (Exception e) { AppLog.Write(e.ToString()); }

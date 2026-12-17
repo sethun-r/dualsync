@@ -1,18 +1,16 @@
 namespace DualSync.Core;
 
 /// <summary>
-/// Finds the smallest sync delay that is still safe, once a second, from what the clients report.
-///  - Any new late/lost packet, or headroom below LowHeadroomMs: raise the delay by StepUpMs at once.
-///  - Headroom above HighHeadroomMs for CalmSecondsToLower seconds: lower it by half of the surplus (2..10 ms).
-///  - In between: leave it alone.
-/// After every change it waits CooldownSeconds so the (5 s) headroom measurement can catch up before judging again.
-/// MinMs is the floor: about 12 ms in cable mode; in direct mode it is the user's calibrated delay, so the tuner may only raise
-/// it (lowering it would play the other laptop before this laptop's own un-delayed sound).
+/// Runs once a second. Give each change time to reach the receivers and age out
+/// the previous headroom window. More delay cannot restore a lost datagram.
+/// Treat rising loss as a reason to increase delay only when spare audio is low.
 /// </summary>
 public sealed class DelayTuner
 {
     public int MinMs { get; set; } = 12;
     public int MaxMs { get; set; } = 400;
+    public const int MaxExtraMs = 64;
+    public int CeilingMs => Math.Max(_selected, Math.Min(MaxMs, _selected + MaxExtraMs));
     public int StepUpMs { get; set; } = 8;
     public double LowHeadroomMs { get; set; } = 6;
     public double TargetHeadroomMs { get; set; } = 14;
@@ -23,14 +21,18 @@ public sealed class DelayTuner
 
     long _lastBad;
     bool _haveLast;
-    int _calm, _cool;
+    int _calm, _cool, _selected;
 
-    public DelayTuner(int startMs, int minMs = 12) { DelayMs = Math.Max(minMs, startMs); MinMs = minMs; }
+    public DelayTuner(int startMs, int minMs = 12)
+    {
+        Reset(startMs, minMs);
+        _cool = 0;
+    }
 
     public void Reset(int startMs, int minMs)
     {
         MinMs = minMs;
-        DelayMs = Math.Max(minMs, startMs);
+        _selected = DelayMs = Math.Max(minMs, startMs);
         _calm = 0; _cool = CooldownSeconds; _haveLast = false;
     }
 
@@ -41,16 +43,16 @@ public sealed class DelayTuner
     {
         bool grew = _haveLast && totalBad > _lastBad;
         _lastBad = totalBad; _haveLast = true;
-        if (_cool > 0) { _cool--; if (!grew) return false; }
+        if (_cool > 0) { _cool--; return false; }
+        if (!double.IsFinite(worstHeadroomMs)) { _calm = 0; return false; }
 
         int old = DelayMs;
-        bool known = !double.IsNaN(worstHeadroomMs);
-        if (grew || (known && worstHeadroomMs < LowHeadroomMs))
+        if (worstHeadroomMs < LowHeadroomMs || (grew && worstHeadroomMs <= HighHeadroomMs))
         {
-            DelayMs = Math.Min(MaxMs, DelayMs + StepUpMs);
+            DelayMs = Math.Min(CeilingMs, DelayMs + StepUpMs);
             _calm = 0;
         }
-        else if (known && worstHeadroomMs > HighHeadroomMs)
+        else if (!grew && worstHeadroomMs > HighHeadroomMs)
         {
             if (++_calm >= CalmSecondsToLower)
             {

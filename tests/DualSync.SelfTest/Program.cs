@@ -34,6 +34,9 @@ static partial class Program
         if (skipAdapters) H.Info("Skipping two live adapter enumeration checks in a restricted environment.");
         TestCalibration();
         TestSpeakers();
+        TestDelayTuner();
+        TestBufferRecovery();
+        TestEndpointRecovery();
         if (args.Contains("--timing-only")) return H.Failures;
         try { timeBeginPeriod(1); } catch { }
         var sw = Stopwatch.StartNew();
@@ -52,7 +55,6 @@ static partial class Program
         TestNetHelpers();
         TestNetLink();
         TestIPv6();
-        TestDelayTuner();
         TestNetworkSafety();
         TestSyncEndToEnd();
         Console.WriteLine($"\n{H.Checks - H.Failures}/{H.Checks} checks passed in {sw.Elapsed.TotalSeconds:F1}s");

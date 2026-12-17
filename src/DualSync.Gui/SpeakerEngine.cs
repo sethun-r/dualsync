@@ -83,6 +83,7 @@ public sealed partial class Engine
     public string TestBlocker(List<SpeakerRoute> routes)
     {
         if (!_running || _mode != AppMode.Host || _capture == null) return "Start sharing on the host to measure both speakers.";
+        if (AudioProblem.Length != 0) return "Wait for audio to recover before calibrating.";
         if (_toneMode) return "Stop sharing, turn the test signal off and start sharing again.";
         if (_host.ClientCount != 1) return "Connect exactly one receiver for this test.";
         if (routes.Count != 1) return "Use DualSync 2 on both PCs with clock sync on. Wait for a speaker report.";

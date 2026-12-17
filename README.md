@@ -1,4 +1,4 @@
-# DualSync 2.0
+# DualSync 2.0.1
 
 Share Windows audio between laptops over Wi-Fi or Ethernet. Play music, video, a local file or any other sound on the host. The receiver plays the same audio on its own speakers. DualSync works without a music service account.
 
@@ -99,7 +99,8 @@ On the host, click **Stop sharing** and turn off **Routing → Delay this laptop
 ## Read the dashboard
 
 - **Level** shows recent peak amplitude. **Timing** charts the receiver's estimated error against its playback schedule. The graph is limited to ±5 ms. The numerical readout shows the full reported value. A microphone test measures the actual audible difference.
-- **Round trip** shows a clock probe's return time. **Headroom** is the spare audio buffer. Low headroom or rising late, lost or underrun counters point to a need for more delay.
+- **Round trip** shows a clock probe's return time. **Headroom** shows how much audio was left after filling the playback buffer. A negative value means it ran short. With a receiver selected, compare its **Headroom** with **Host headroom** in the session details. The latter appears when **Delay this laptop too** is enabled.
+- **Automatic buffer adjustment** waits six seconds after each change and adds up to 64 ms above your starting delay, subject to a 400 ms automatic ceiling. Starting at 100 ms allows up to 164 ms before speaker trims. A manually selected value above 400 ms stays available. The tuner ignores packet loss when the buffer has ample spare audio. **Drift correction** and manual speaker timing still work with automatic buffering off.
 - **Drift correction** shows the small change in playback rate in parts per million. Under **Routing**, choose Adaptive for variable conditions, Gentle for a slower response or Responsive for faster correction. Limit correction between 500 and 4,000 ppm. The setting affects scheduled playback on that computer.
 - **Channel assignment** supports stereo, mono, left or right. Assign left to a delayed host and use Follow host on the receiver for right. Direct playback uses Windows' own channel balance.
 
@@ -109,6 +110,18 @@ On the host, click **Stop sharing** and turn off **Routing → Delay this laptop
 - **Two clicks remain** — Check for a second audio route. If direct mode reports limited correction, [set up delayed host playback](#set-up-vb-cable-on-windows-11). Increase the network delay if the buffer keeps running dry.
 - **No sound** — Check the Windows default output, microphone and speaker choices, the receiver's volume, and exclusive audio mode. Stop before changing devices in Routing. Refresh the device list if needed.
 - **Diagnosis** — **Activity** provides logs and a copy diagnostics button. Check for local addresses and device information before sharing diagnostics. Settings and rolling logs are under `%APPDATA%\DualSync`.
+
+### Playback stops or Windows reports a busy device
+
+`0x88890004` means Windows invalidated an audio device. `0x8889000A` means it is in use. DualSync uses shared mode. Another app can still take exclusive access. During a session the dashboard names the device, shows **Retrying** and clears the warning when audio returns. If startup failed, start sharing again after freeing the device.
+
+1. Close other audio tools, including Voicemeeter if running. Check the system tray. If a headset or speaker was unplugged, reconnect it.
+2. If the device stays busy, press **Win + R**, enter `mmsys.cpl` and open **Playback**. Select the device named in the warning, then **Properties → Advanced**. If available, clear **Allow applications to take exclusive control of this device** and click **Apply**. This also prevents other apps from using exclusive mode on that device. [Microsoft explains this setting](https://learn.microsoft.com/en-us/windows/win32/coreaudio/exclusive-mode-streams).
+3. Stop sharing. Under **Routing → Refresh devices**, confirm **CABLE Input** for capture and real speakers for playback. Turn **Test signal** off. Start sharing and reconnect the receiver. If necessary, restart Windows before reopening DualSync.
+
+### Delay keeps rising
+
+Start with **Wi-Fi / router delay (ms)** at **100**. If the dashboard warns that the automatic limit was reached, check **Activity** for the host and receiver headroom. If only the receiver runs low, try a steadier Wi-Fi connection or Ethernet. If both run low, check capture on the host and close other audio tools. For a comparison, stop sharing, turn **Automatic buffer adjustment** off and try **150 ms**. A higher buffer adds time between the original sound and both speakers. Calibrate only after playback is steady.
 
 ## Build and test
 

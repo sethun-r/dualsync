@@ -30,6 +30,20 @@ public sealed class AudioPlayer : IDisposable
 
         public BufferProvider(IPcmSource source) => _source = source;
 
+        public void InvalidatePlayback()
+        {
+            // Stop reporting a stale clock lock and headroom while WASAPI is down.
+            if (_source is SyncPlayout scheduled) scheduled.Reset();
+        }
+
+        public void ResetClock()
+        {
+            _framesOut = 0;
+            _anchored = _prioritySet = false;
+            BufferFrames = 0;
+            StreamLatencyUs = 0;
+        }
+
         public float TakePeak() { int p = _peak; _peak = 0; return p / 32768f; }
 
         public int Read(byte[] buffer, int offset, int count)
@@ -81,10 +95,11 @@ public sealed class AudioPlayer : IDisposable
     readonly int _latencyMs;
     readonly object _gate = new();
     readonly MMDeviceEnumerator _enumerator = new();
-    WasapiOut? _out;
+    volatile WasapiOut? _out;
     MMDevice? _device;
     volatile bool _disposed;
-    int _restartPending;
+    readonly EndpointRecovery _recovery;
+    public string? Problem => _recovery.Problem;
 
     public string DeviceName { get; private set; } = "";
     public string EndpointId { get; private set; } = "";
@@ -102,6 +117,15 @@ public sealed class AudioPlayer : IDisposable
         _provider.FallbackBufferFrames = latencyMs * Protocol.SampleRate / 1000;
         _latencyMs = latencyMs;
         _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId;
+        _recovery = new EndpointRecovery(() =>
+        {
+            lock (_gate)
+            {
+                if (_disposed) return null;
+                StartLocked();
+                return $"Playback resumed on '{DeviceName}'.";
+            }
+        }, message => Log?.Invoke(message));
     }
 
     /// <summary>Output buffer and engine latency actually in use, for diagnostics.</summary>
@@ -128,18 +152,19 @@ public sealed class AudioPlayer : IDisposable
                 throw new InvalidOperationException("The selected audio device disconnected. Reconnect it or choose a different device.");
             DeviceName = _device.FriendlyName;
             EndpointId = _device.ID;
-            EndpointOpened?.Invoke(EndpointId);
-            var o = new WasapiOut(_device, AudioClientShareMode.Shared, true, _latencyMs);
+            _provider.ResetClock();
+            // Take ownership before Init so a failed open also releases IAudioClient.
+            var o = _out = new WasapiOut(_device, AudioClientShareMode.Shared, true, _latencyMs);
             o.PlaybackStopped += OnStopped;
             o.Init(_provider);
             ProbeLatency(o);
+            EndpointOpened?.Invoke(EndpointId);
             o.Play();
-            _out = o;
         }
-        catch
+        catch (Exception ex)
         {
             StopLocked();
-            throw;
+            throw new InvalidOperationException(EndpointRecovery.Explain("Playback", DeviceName, ex), ex);
         }
     }
 
@@ -178,41 +203,17 @@ public sealed class AudioPlayer : IDisposable
 
     void OnStopped(object? sender, StoppedEventArgs e)
     {
-        if (_disposed) return;
-        Log?.Invoke($"playback stopped unexpectedly ({e.Exception?.Message ?? "no error"}); restarting");
-        RequestRestart();
+        if (_disposed || !ReferenceEquals(sender, _out)) return;
+        _provider.InvalidatePlayback();
+        _recovery.Request(EndpointRecovery.Explain("Playback", DeviceName, e.Exception));
     }
 
-    public void RequestRestart()
-    {
-        if (_disposed || Interlocked.Exchange(ref _restartPending, 1) == 1) return;
-        Task.Run(async () =>
-        {
-            try
-            {
-                while (!_disposed)
-                {
-                    await Task.Delay(700);
-                    try
-                    {
-                        lock (_gate) { if (_disposed) return; StartLocked(); }
-                        Log?.Invoke($"playback running on '{DeviceName}'");
-                        return;
-                    }
-                    catch (Exception ex)
-                    {
-                        Log?.Invoke($"playback restart failed: {ex.Message}; retrying in 2 s");
-                        await Task.Delay(2000);
-                    }
-                }
-            }
-            finally { Interlocked.Exchange(ref _restartPending, 0); }
-        });
-    }
+    public void RequestRestart() => _recovery.Request();
 
     public void Dispose()
     {
         _disposed = true;
+        _recovery.Dispose();
         lock (_gate) StopLocked();
         _enumerator.Dispose();
     }

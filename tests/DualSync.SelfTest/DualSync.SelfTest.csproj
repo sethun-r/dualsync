@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\DualSync.Core\DualSync.Core.csproj" />
+    <Compile Include="../../src/DualSync.Audio/EndpointRecovery.cs" Link="EndpointRecovery.cs" />
   </ItemGroup>
 </Project>

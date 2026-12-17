@@ -217,7 +217,12 @@ function render(){
     dragging=false;pending=null;
   }
   const r=active(),peer=r?.peer;
-  const locked=host?peer?.locked:c?.connected&&c?.playing&&c?.clockLocked;
+  const problem=run&&(h?.audioProblem||c?.audioProblem);
+  const warning=problem?problem+' Retrying automatically.':run&&h?.bufferLimited?
+    'Automatic delay reached its limit. Check host and receiver headroom in Overview. If audio keeps cutting out, increase the delay in Routing.':'';
+  $('audioWarning').hidden=!warning;
+  if($('audioWarning').textContent!==warning)$('audioWarning').textContent=warning;
+  const locked=!problem&&(host?peer?.locked:c?.connected&&c?.playing&&c?.clockLocked);
   const err=locked?(host?peer.errorMs:c.syncErrorMs):null;
   const speed=locked?(host?peer.ratePpm:c.speedPpm):null;
   const head=run&&(!c||c.connected)?(r?.headroomMs??(h||c)?.headroomMs):null;
@@ -257,9 +262,9 @@ function render(){
   $('less').disabled||=+$('trim').value<=-300;
   $('more').disabled||=+$('trim').value>=300;
   $('reset').disabled||=+$('trim').value===0;
-  $('badge').textContent=!run?'Standby':locked?'Clock locked':h?'On air':c?.connected?'Connected':'Connecting';
-  $('status').className='status'+(run?(locked||h?' live':' wait'):'');
-  $('headline').textContent=!run?host?'Ready to share':'Ready to listen':h?state.measuring?'Measuring gap':'Sharing audio':
+  $('badge').textContent=!run?'Standby':problem?'Retrying':locked?'Clock locked':h?'On air':c?.connected?'Connected':'Connecting';
+  $('status').className='status'+(run?(!problem&&(locked||h)?' live':' wait'):'');
+  $('headline').textContent=!run?host?'Ready to share':'Ready to listen':problem?'Audio interrupted':h?state.measuring?'Measuring gap':'Sharing audio':
     !c?.connected?'Finding host':c.playing?'Playing audio':'Syncing clocks';
   $('source').textContent=device;$('source').title=device;
   $('channels').textContent=host?(config.hostPlaysLocally?config.hostRole:'Stereo'):(c?.role||config.clientRole||'Stereo');
@@ -279,6 +284,7 @@ function render(){
     const jitter=host?peer?.jitterMs:c?.jitterMs;
     const values=[['Target delay',number(r?.targetMs??h?.syncDelayMs??c?.hostDelayMs)+' ms'],['Jitter',number(jitter,2)+' ms'],
       ['Late',number(r?.late||c?.late||0)],['Lost',number(r?.lost||c?.lost||0)],['Underruns',number(peer?.underruns??c?.underruns??h?.localUnderruns)]];
+    if(h?.playsLocally)values.push(['Host headroom',number(h.localHeadroomMs,0)+' ms']);
     if(h)values.push(['Host extra',state.cushion+' ms'],['Packets sent',h.packetsSent],['Bitrate',number(h.kbps)+' kb/s']);
     if(c)values.push(['Buffered',number(c.bufferedMs,1)+' ms'],['Clock offset',c.clockLocked?number(c.offsetMs,1)+' ms':'—'],['Resyncs',c.skips]);
     details(values);

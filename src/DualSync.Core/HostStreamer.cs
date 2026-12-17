@@ -35,6 +35,7 @@ public sealed class HostStreamer : IDisposable
     const long ClientTimeoutUs = 5_000_000;
 
     readonly int _port, _packetFrames;
+    readonly Func<long> _captureClock;
     uint _streamId = NewStreamId();
     static uint NewStreamId() => (uint)Random.Shared.NextInt64(1, uint.MaxValue);
     volatile int _syncDelayMs = 60;
@@ -71,7 +72,8 @@ public sealed class HostStreamer : IDisposable
     int _pendingFrames;
     uint _seq;
     ulong _frameIndex;
-    long _anchorUs;
+    long _anchorUs, _windowMinUs;
+    ulong _windowStart;
     ulong _totalFrames;
     bool _anchored;
     readonly byte[] _packet = new byte[Protocol.AudioHeaderSize + Protocol.MaxPacketFrames * 4];
@@ -82,12 +84,14 @@ public sealed class HostStreamer : IDisposable
     public event Action<string>? ClientConnected;
     public event Action<string>? ClientDisconnected;
 
-    public HostStreamer(int port = Protocol.DefaultPort, int packetFrames = Protocol.DefaultPacketFrames)
+    public HostStreamer(int port = Protocol.DefaultPort, int packetFrames = Protocol.DefaultPacketFrames,
+        Func<long>? captureClock = null)
     {
         if (packetFrames < 48 || packetFrames > Protocol.MaxPacketFrames)
             throw new ArgumentOutOfRangeException(nameof(packetFrames), $"must be 48..{Protocol.MaxPacketFrames}");
         _port = port;
         _packetFrames = packetFrames;
+        _captureClock = captureClock ?? (() => MonoClock.NowUs);
     }
 
     /// <summary>Called for every audio packet the host produces (also when nobody is connected) - used for the host's own delayed playback.</summary>
@@ -197,18 +201,45 @@ public sealed class HostStreamer : IDisposable
 
         lock (_audioLock)
         {
-            // Timestamps come from the running sample count. The anchor (host time of frame 0) is tracked as the lower envelope of
-            // "now - frames so far": callbacks can only be late, never early, so the minimum is the true capture time; it may creep
-            // up by 2 us per push so it can follow a capture clock that runs slightly slow compared with the system clock.
+            // Estimate frame zero from the earliest callback in each quarter
+            // second of captured audio. A single late callback is usually
+            // followed by extra samples. A missing block leaves a lasting gap.
             _totalFrames += (ulong)frames;
-            long rawAnchor = MonoClock.NowUs - FramesToUs(_totalFrames);
+            long rawAnchor = _captureClock() - FramesToUs(_totalFrames);
             if (!_anchored)
             {
-                _anchorUs = rawAnchor;
+                _anchorUs = _windowMinUs = rawAnchor;
+                _windowStart = 0;
                 _frameIndex = 0;
                 _anchored = true;
             }
-            else _anchorUs = Math.Min(rawAnchor, _anchorUs + 2);
+            else
+            {
+                _anchorUs = Math.Min(_anchorUs, rawAnchor);
+                _windowMinUs = Math.Min(_windowMinUs, rawAnchor);
+                if (_totalFrames - _windowStart >= Protocol.SampleRate / 4)
+                {
+                    long gapUs = _windowMinUs - _anchorUs;
+                    if (gapUs > 25_000)
+                    {
+                        // A discontinuity beyond the playout correction range
+                        // needs a new stream so even a fully starved receiver
+                        // accepts the new timeline. Drop any partial old packet.
+                        _streamId = NewStreamId();
+                        _pendingFrames = 0;
+                        _frameIndex = 0;
+                        _anchorUs = _windowMinUs + FramesToUs(_totalFrames - (ulong)frames);
+                        _totalFrames = (ulong)frames;
+                    }
+                    else
+                    {
+                        // Slew at up to 4000 ppm regardless of callback size.
+                        _anchorUs += Math.Min(gapUs, FramesToUs(_totalFrames - _windowStart) / 250);
+                    }
+                    _windowStart = _totalFrames;
+                    _windowMinUs = long.MaxValue;
+                }
+            }
             if (_pending.Length < (_pendingFrames + frames) * 2)
                 Array.Resize(ref _pending, (_pendingFrames + frames) * 2 * 2);
             stereo.CopyTo(_pending.AsSpan(_pendingFrames * 2));

@@ -98,11 +98,14 @@ namespace DualSync.Gui
     {
         public int SyncDelayMs;
         public bool AutoDelay;
+        public bool BufferLimited;
+        public double LocalHeadroomMs = double.NaN;
         public double HeadroomMs = double.NaN;
         public bool PlaysLocally;
         public string OutputDevice = "";
         public string OutputLatency = "";
         public long LocalLost, LocalLate, LocalUnderruns;
+        public string AudioProblem = "";
         public bool Running;
         public bool TestTone;
         public string Device = "";
@@ -123,6 +126,7 @@ namespace DualSync.Gui
         public int HostDelayMs;
         public string Role = "";
         public string OutputLatency = "";
+        public string AudioProblem = "";
         public bool Running;
         public bool Connected;
         public bool Playing;
