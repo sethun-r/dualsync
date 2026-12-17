@@ -55,7 +55,7 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
     long _checkedK;
     long _received, _lost, _late, _under, _hard;
     double _winMin = double.MaxValue, _headroom = double.NaN;
-    int _winReads;
+    int _winFrames, _observedDelayMs;
     float[] _src = new float[(512 + 8) * 2];
 
     /// <summary>Total delay from capture to speaker, set by the host (milliseconds).</summary>
@@ -72,7 +72,7 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
 
     public void Reset()
     {
-        lock (_lock) { _have = false; _cursorOk = false; Array.Clear(_used); }
+        lock (_lock) { _have = false; _cursorOk = false; Array.Clear(_used); ClearHeadroom(); }
     }
 
     void StartStream(in AudioHeader h)
@@ -88,7 +88,14 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
         _newestEnd = h.FrameIndex;
         _errFilt = _jitterMs = 0;
         _ratio = 1.0;
-        _winMin = double.MaxValue; _headroom = double.NaN; _winReads = 0;
+        ClearHeadroom();
+    }
+
+    void ClearHeadroom()
+    {
+        _winMin = double.MaxValue;
+        _headroom = double.NaN;
+        _winFrames = 0;
     }
 
     public void Push(in AudioHeader h, ReadOnlySpan<short> pcm)
@@ -158,7 +165,13 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
         {
             if (!_have || !_offsetValid) { dst[..(frames * 2)].Clear(); return; }
 
-            double hostUs = heardAtUs + _offsetUs - (double)(_delayMs + _adjustMs) * 1000.0;
+            int delay = _delayMs + _adjustMs;
+            if (delay != _observedDelayMs)
+            {
+                ClearHeadroom();
+                _observedDelayMs = delay;
+            }
+            double hostUs = heardAtUs + _offsetUs - delay * 1000.0;
             double target = (hostUs - _anchorUs) * FramesPerUs;
 
             if (!_cursorOk)
@@ -176,6 +189,7 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
                 _pos = target;
                 _errFilt = _jitterMs = 0;
                 _hard++;
+                ClearHeadroom();
                 _checkedK = (long)Math.Floor((target - _fi0) / _pf) - 1;
             }
             else
@@ -187,11 +201,15 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
             }
             _ratio = SpeakerTiming.Rate(Response, _errFilt / 48, _jitterMs, LimitPpm);
 
-            // Headroom: how much audio beyond what this callback consumes is already in hand. Its minimum over ~5 s is how close the
-            // stream came to running dry, i.e. how much the sync delay could be reduced - or must be raised.
+            // Keep the current and previous 2.5 s minima. Count audio frames,
+            // since a fixed number of callbacks can cover very different times.
             double look = ((double)_newestEnd - (_pos + frames * _ratio)) / 48.0;
             if (look < _winMin) _winMin = look;
-            if (++_winReads >= 500) { _headroom = _winMin; _winMin = double.MaxValue; _winReads = 0; }
+            _winFrames += frames;
+            if (_winFrames >= Protocol.SampleRate * 5 / 2)
+            {
+                _headroom = _winMin; _winMin = double.MaxValue; _winFrames = 0;
+            }
 
             long first = (long)Math.Floor(_pos) - 1;
             int count = (int)Math.Ceiling(frames * _ratio) + 5;

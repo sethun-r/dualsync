@@ -66,12 +66,13 @@ public sealed class LoopbackCapture : IDisposable
     readonly HostStreamer _streamer;
     readonly object _gate = new();
     readonly MMDeviceEnumerator _enumerator = new();
-    WasapiCapture? _capture;
+    volatile WasapiCapture? _capture;
     WasapiOut? _keeper;
     MMDevice? _device;
     PcmConverter? _converter;
     volatile bool _disposed;
-    int _restartPending;
+    readonly EndpointRecovery _recovery;
+    public string? Problem => _recovery.Problem;
 
     readonly int _captureBufferMs;
 
@@ -91,6 +92,15 @@ public sealed class LoopbackCapture : IDisposable
         _streamer = streamer;
         _captureBufferMs = Math.Clamp(captureBufferMs, 10, 200);
         _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId;
+        _recovery = new EndpointRecovery(() =>
+        {
+            lock (_gate)
+            {
+                if (_disposed) return null;
+                StartLocked();
+                return $"Capture resumed on '{DeviceName}' ({FormatText}).";
+            }
+        }, message => Log?.Invoke(message));
     }
 
     public void Start()
@@ -110,11 +120,12 @@ public sealed class LoopbackCapture : IDisposable
             EndpointId = _device.ID;
 
             // Keep the render endpoint "awake" so loopback keeps delivering (silent) packets.
-            var mix = _device.AudioClient.MixFormat;
-            var keeper = new WasapiOut(_device, AudioClientShareMode.Shared, true, 100);
-            keeper.Init(new SilenceWaveProvider(mix.AsStandardWaveFormat()));
-            keeper.Play();
-            _keeper = keeper;
+            using (var client = _device.AudioClient)
+            {
+                _keeper = new WasapiOut(_device, AudioClientShareMode.Shared, true, 100);
+                _keeper.Init(new SilenceWaveProvider(client.MixFormat.AsStandardWaveFormat()));
+                _keeper.Play();
+            }
 
             // Try the requested buffer first, then larger ones if the driver rejects it.
             Exception? last = null;
@@ -137,27 +148,28 @@ public sealed class LoopbackCapture : IDisposable
                     capture.DataAvailable += OnData;
                     capture.RecordingStopped += OnStopped;
                     _streamer.ResetTimeline();
-                    capture.StartRecording();
                     _capture = capture;
+                    capture.StartRecording();
                     CaptureBufferMs = ms;
                     return;
                 }
-                catch (NotSupportedException) { capture.Dispose(); throw; }
                 catch (Exception ex)
                 {
+                    _capture = null;
                     last = ex;
                     capture.DataAvailable -= OnData;
                     capture.RecordingStopped -= OnStopped;
                     try { capture.Dispose(); } catch { }
-                    Log?.Invoke($"capture buffer {ms} ms rejected ({ex.Message}); trying a larger one");
+                    if (ex is NotSupportedException || ex.HResult is unchecked((int)0x8889000A) or unchecked((int)0x88890004)) throw;
+                    Log?.Invoke($"capture buffer {ms} ms rejected ({ex.Message})");
                 }
             }
             throw last ?? new InvalidOperationException("capture failed");
         }
-        catch
+        catch (Exception ex)
         {
             StopLocked();
-            throw;
+            throw new InvalidOperationException(EndpointRecovery.Explain("Capture", DeviceName, ex), ex);
         }
     }
 
@@ -195,42 +207,16 @@ public sealed class LoopbackCapture : IDisposable
 
     void OnStopped(object? sender, StoppedEventArgs e)
     {
-        if (_disposed) return;
-        Log?.Invoke($"capture stopped unexpectedly ({e.Exception?.Message ?? "no error"}); restarting");
-        RequestRestart();
+        if (_disposed || !ReferenceEquals(sender, _capture)) return;
+        _recovery.Request(EndpointRecovery.Explain("Capture", DeviceName, e.Exception));
     }
 
-    /// <summary>Restart capture on the current default device (debounced, retries until it works).</summary>
-    public void RequestRestart()
-    {
-        if (_disposed || Interlocked.Exchange(ref _restartPending, 1) == 1) return;
-        Task.Run(async () =>
-        {
-            try
-            {
-                while (!_disposed)
-                {
-                    await Task.Delay(700);
-                    try
-                    {
-                        lock (_gate) { if (_disposed) return; StartLocked(); }
-                        Log?.Invoke($"capture running on '{DeviceName}' ({FormatText})");
-                        return;
-                    }
-                    catch (Exception ex)
-                    {
-                        Log?.Invoke($"capture restart failed: {ex.Message}; retrying in 2 s");
-                        await Task.Delay(2000);
-                    }
-                }
-            }
-            finally { Interlocked.Exchange(ref _restartPending, 0); }
-        });
-    }
+    public void RequestRestart() => _recovery.Request();
 
     public void Dispose()
     {
         _disposed = true;
+        _recovery.Dispose();
         lock (_gate) StopLocked();
         _enumerator.Dispose();
     }

@@ -1,13 +1,15 @@
-# DualSync 2.0 verification guide
+# DualSync 2.0.1 verification guide
 
 This version keeps the original Windows loopback and UDP audio path. Both computers need the new app for microphone calibration and full device telemetry. Run on a trusted LAN. A successful simulation or dashboard check cannot prove acoustic alignment on real speakers.
 
 ## Repeatable checks
 
-- The [Windows build](https://github.com/sethun-r/dualsync/actions/workflows/build.yml) runs the full self-test, publishes the single-file app, then starts it with `--check-ui`. The UI check loads its embedded resources and exercises six pages at 1,140 and 700 logical pixels before returning an exit code. The installer check installs twice on a clean runner, validates both shortcuts and the executable checksum, opens the installed app, then uninstalls it. The artifact is uploaded only after these checks pass.
-- `dotnet run --project tests/DualSync.SelfTest -c Release -- --timing-only` runs the new calibration, profile, controller and UDP speaker selection checks. The normal invocation includes all of these plus the existing playback and network tests.
+- The [Windows build](https://github.com/sethun-r/dualsync/actions/workflows/build.yml) runs the full self-test, publishes the single-file app, then starts it with `--check-ui`. The UI check loads its embedded resources and exercises six pages, a simulated busy device, a buffer warning and recovery at 1,140 and 700 logical pixels. The installer check installs twice on a clean runner, validates both shortcuts and the executable checksum, opens the installed app, then uninstalls it. The artifact is uploaded only after these checks pass.
+- `dotnet run --project tests/DualSync.SelfTest -c Release -- --timing-only` runs calibration, profiles, UDP speaker selection, capture gaps, automatic delay limits and simulated Windows device recovery checks. The normal invocation includes all of these plus the existing playback and network tests.
 - The optional `--skip-adapter-enumeration` flag skips two live adapter queries on restricted Linux hosts. Windows CI uses the full suite. Real-time tests respond to scheduling stalls. Retain the reported headroom, late packets and underruns when diagnosing an intermittent failure.
 - The desktop UI uses Edge WebView2 with embedded local markup. It communicates with the native audio engine through typed JSON messages. The audio app starts no HTTP server. Playback and the tray remain independent of the visible dashboard.
+
+The capture regression runs two minutes of simulated audio with a missing 10 ms block every three seconds. It checks timestamp age, underruns and final delay. A separate test compares a late callback that catches up with a sustained gap that requires a fresh timeline. The retry test injects Windows error codes and a simulated clock. Physical WASAPI drivers must be checked separately.
 
 ## Before a release
 
@@ -15,7 +17,8 @@ This version keeps the original Windows loopback and UDP audio path. Both comput
 2. For the most flexible timing, route the host through a virtual cable to a different physical output. Check that the host and receiver both have headroom. Run Calibration in a quiet room. Repeat it and record the residual gap, spread, active endpoints and delay. Confirm that cancelling, muting a speaker or losing the connection leaves the old setting intact.
 3. Test the minus and plus buttons with a click track. Switch to a Bluetooth output. Check that the new profile is independent, then restore the original speaker and verify its trim. Try Undo test and Forget. Confirm a previous 1.x global client adjustment migrates once.
 4. Run a longer session. Compare the three correction modes and cap. Watch jitter, estimated error, drift, headroom and dropout counters. A successful clock lock describes the playback schedule. Measure remaining echo at the listening position.
-5. Check 100%, 125%, 150% and 200% Windows scaling, switching displays, resizing, navigation, close-to-tray and restart. Test the optional source installer and shortcuts independently of the portable build.
+5. With a virtual cable selected, change the Windows default playback device. The explicit capture selection should stay in place. Disconnect and reconnect the selected speaker and confirm the warning clears once Windows makes the device available. Verify that stopping the session also stops retries.
+6. Check 100%, 125%, 150% and 200% Windows scaling, switching displays, resizing, navigation, close-to-tray and restart. Test the optional source installer and shortcuts independently of the portable build.
 
 ## Implementation map
 

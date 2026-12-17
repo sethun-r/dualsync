@@ -40,7 +40,7 @@ namespace DualSync.Gui
         DelayTuner _tuner;
         volatile bool _autoDelay;
         volatile bool _hostLocal;
-        double _lastHeadroom = double.NaN;
+        string AudioProblem => _capture?.Problem ?? _hostPlayer?.Problem ?? _testPlayer?.Problem ?? _player?.Problem ?? "";
         volatile bool _running;
         volatile bool _toneMode;
         AppMode _mode;
@@ -162,9 +162,12 @@ namespace DualSync.Gui
                         _capture = cap;
                         cap.Log += m => AppLog.Write(m);
                         cap.Start();
-                        var w = new DefaultDeviceWatcher();
-                        w.DefaultRenderDeviceChanged += () => { AppLog.Write("default playback device changed"); cap.RequestRestart(); };
-                        _watcher = w;
+                        if (!s.HostPlaysLocally)
+                        {
+                            var w = new DefaultDeviceWatcher();
+                            w.DefaultRenderDeviceChanged += () => { AppLog.Write("default playback device changed"); cap.RequestRestart(); };
+                            _watcher = w;
+                        }
                         AppLog.Write("host started on UDP port " + s.Port + ", capturing '" + cap.DeviceName + "' (" + cap.FormatText + "), capture buffer " + cap.CaptureBufferMs + " ms, sync delay " + delay + " ms (" + (LinkProfile.IsCable(s, GetLink()) ? "cable" : "wireless") + " profile)");
                         if (testTone)
                         {
@@ -183,7 +186,7 @@ namespace DualSync.Gui
                     {
                         // cable mode may go down to the true floor; in direct mode the user's calibrated delay is the floor (it may only be raised)
                         _tuner = new DelayTuner(delay, s.HostPlaysLocally ? 12 : delay);
-                        _tunerTimer = new System.Threading.Timer(_ => TunerTick(), null, 1000, 1000);
+                        _tunerTimer = new System.Threading.Timer(_ => TunerTick(host), null, 1000, 1000);
                     }
                 }
                 catch
@@ -194,40 +197,28 @@ namespace DualSync.Gui
             }
         }
 
-        void TunerTick()
+        void TunerTick(HostStreamer host)
         {
             try
             {
-                var host = _host;
-                var tuner = _tuner;
-                if (host == null || tuner == null || _measuring) return;
-                double worst = double.NaN;
-                long bad = 0;
-                bool any = false;
-                foreach (var r in host.GetReports())
+                lock (_gate)
                 {
-                    any = true;
-                    bad += r.Late + r.Lost;
-                    if (!double.IsNaN(r.HeadroomMs)) worst = double.IsNaN(worst) ? r.HeadroomMs : Math.Min(worst, r.HeadroomMs);
-                }
-                var hpo = _hostPo;
-                if (hpo != null)
-                {
-                    var ls = hpo.GetStats();
-                    any = true;
-                    bad += ls.Late + ls.Lost;
-                    if (!double.IsNaN(ls.HeadroomMs)) worst = double.IsNaN(worst) ? ls.HeadroomMs : Math.Min(worst, ls.HeadroomMs);
-                }
-                _lastHeadroom = worst;
-                if (!any) return;
-                if (tuner.Update(worst, bad))
-                {
+                    var tuner = _tuner;
+                    if (_host != host || tuner == null || _measuring || AudioProblem.Length != 0) return;
+                    var reports = host.GetReports();
+                    var local = _hostPo?.GetStats();
+                    double localMs = local?.HeadroomMs ?? double.NaN;
+                    double remoteMs = reports.Select(r => r.HeadroomMs).Where(double.IsFinite).DefaultIfEmpty(double.NaN).Min();
+                    double worst = double.IsNaN(localMs) ? remoteMs : double.IsNaN(remoteMs) ? localMs : Math.Min(localMs, remoteMs);
+                    long bad = reports.Sum(r => (long)r.Late + r.Lost) + (local?.Late ?? 0) + (local?.Lost ?? 0);
+                    if (!tuner.Update(worst, bad)) return;
                     host.SyncDelayMs = tuner.DelayMs;
-                    if (hpo != null) hpo.DelayMs = tuner.DelayMs;
-                    AppLog.Write("automatic delay: " + tuner.DelayMs + " ms (headroom " + (double.IsNaN(worst) ? "unknown" : worst.ToString("F0") + " ms") + ")");
+                    if (_hostPo != null) _hostPo.DelayMs = tuner.DelayMs;
+                    static string Format(double ms) => double.IsFinite(ms) ? $"{ms:F0} ms" : "n/a";
+                    AppLog.Write($"Automatic delay {tuner.DelayMs} ms (host headroom {Format(localMs)}, receiver minimum {Format(remoteMs)}, late + lost {bad})");
                 }
             }
-            catch (Exception ex) { AppLog.Write("delay tuner: " + ex.Message); }
+            catch (Exception ex) { AppLog.Write("Delay adjustment failed. " + ex.Message); }
         }
 
         static string ResolveId(string id)
@@ -333,7 +324,7 @@ namespace DualSync.Gui
             var player = _player; _player = null;
             var hostPlayer = _hostPlayer; _hostPlayer = null;
             var testPlayer = _testPlayer; _testPlayer = null;
-            var tt = _tunerTimer; _tunerTimer = null; _tuner = null; _lastHeadroom = double.NaN;
+            var tt = _tunerTimer; _tunerTimer = null; _tuner = null;
             try { if (tt != null) tt.Dispose(); } catch { }
             _hostPo = null;
             _po = null;
@@ -380,12 +371,14 @@ namespace DualSync.Gui
 
         public void SetSyncDelay(int ms)
         {
-            var h = _host;
-            if (h != null) h.SyncDelayMs = ms;
-            var hp = _hostPo;
-            if (hp != null) hp.DelayMs = ms;
-            var t = _tuner;
-            if (t != null) t.Reset(ms, _hostLocal ? 12 : ms);   // a manual change is the new starting point
+            lock (_gate)
+            {
+                var h = _host;
+                if (h != null) h.SyncDelayMs = ms;
+                var hp = _hostPo;
+                if (hp != null) hp.DelayMs = ms;
+                _tuner?.Reset(ms, _hostLocal ? 12 : ms);
+            }
         }
 
         public List<DeviceItem> GetDevices()
@@ -420,13 +413,21 @@ namespace DualSync.Gui
             st.Peak = h.TakePeak();
             st.SyncDelayMs = h.SyncDelayMs;
             st.AutoDelay = _autoDelay;
-            st.HeadroomMs = h.GetReports().Select(x => x.HeadroomMs).Append(_lastHeadroom)
-                .Where(double.IsFinite).DefaultIfEmpty(double.NaN).Min();
+            st.AudioProblem = AudioProblem;
             var hp = _hostPlayer;
             var hpo = _hostPo;
             st.PlaysLocally = hp != null;
             if (hp != null) { st.OutputDevice = hp.DeviceName; st.OutputLatency = hp.LatencyText; }
-            if (hpo != null) { var ls = hpo.GetStats(); st.LocalLost = ls.Lost; st.LocalLate = ls.Late; st.LocalUnderruns = ls.Underruns; }
+            if (hpo != null)
+            {
+                var ls = hpo.GetStats();
+                st.LocalLost = ls.Lost; st.LocalLate = ls.Late; st.LocalUnderruns = ls.Underruns;
+                st.LocalHeadroomMs = ls.HeadroomMs;
+            }
+            st.HeadroomMs = h.GetReports().Select(x => x.HeadroomMs).Append(st.LocalHeadroomMs)
+                .Where(double.IsFinite).DefaultIfEmpty(double.NaN).Min();
+            var tuner = _tuner;
+            st.BufferLimited = tuner != null && st.SyncDelayMs >= tuner.CeilingMs && st.HeadroomMs < tuner.LowHeadroomMs;
             st.PacketsSent = h.PacketsSent;
             long bytes = h.BytesSent;
             long now = Stopwatch.GetTimestamp();
@@ -454,6 +455,7 @@ namespace DualSync.Gui
             var rs = rx.GetStats();
             st.Running = _running;
             st.Connected = rs.Connected;
+            st.AudioProblem = AudioProblem;
             st.Received = rs.PacketsReceived;
             st.Missing = rs.PacketsMissing;
             st.JitterMs = rs.JitterMs;
