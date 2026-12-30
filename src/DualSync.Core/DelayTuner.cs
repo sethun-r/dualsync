@@ -36,6 +36,18 @@ public sealed class DelayTuner
         _calm = 0; _cool = CooldownSeconds; _haveLast = false;
     }
 
+    // Preserve the user's ceiling. A saved delay can only take as much
+    // time away as the new link has available above the target headroom.
+    public bool Restore(int learnedMs, double headroom)
+    {
+        if (DelayMs != _selected || learnedMs < MinMs || learnedMs > CeilingMs ||
+            learnedMs == DelayMs || !double.IsFinite(headroom) ||
+            (learnedMs < DelayMs && headroom - (DelayMs - learnedMs) < TargetHeadroomMs)) return false;
+        DelayMs = learnedMs;
+        _calm = 0; _cool = CooldownSeconds; _haveLast = false;
+        return true;
+    }
+
     /// <param name="worstHeadroomMs">smallest headroom of all clients, NaN if unknown</param>
     /// <param name="totalBad">sum of the late + lost counters of all clients</param>
     /// <returns>true if DelayMs changed</returns>

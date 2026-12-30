@@ -12,7 +12,14 @@ function Test-Dashboard([string] $Exe) {
     Write-Output "Verified dashboard at $Exe"
 }
 
-if (!$Installer) { Test-Dashboard publish/DualSync.exe; return }
+if (!$Installer) {
+    Test-Dashboard publish/DualSync.exe
+    dotnet run --project tests/DualSync.NativeTest -c Release
+    if ($LASTEXITCODE -ne 0) { throw 'Native audio checks failed.' }
+    dotnet run --no-build --project tests/DualSync.NativeTest -c Release -- --edge
+    if ($LASTEXITCODE -ne 0) { throw 'Edge tab capture failed.' }
+    return
+}
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Use a clean Windows runner for installation tests.' }
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\DualSync'
 $links = @('Desktop','Programs') | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) 'DualSync.lnk' }

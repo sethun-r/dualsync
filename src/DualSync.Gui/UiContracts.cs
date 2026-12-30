@@ -26,10 +26,15 @@ namespace DualSync.Gui
         // synchronization
         public bool SyncEnabled { get; set; } = true;
         public bool AutoDelay { get; set; } = true;
+        public bool RememberBuffer { get; set; }
         public bool AutoConnectCable { get; set; } = true;
         public string LinkMode { get; set; } = "Auto";          // Auto | Cable | Wireless
         public int SyncDelayCableMs { get; set; } = 40;
         public int SyncDelayWirelessMs { get; set; } = 100;
+        public string SourceMode { get; set; } = "System";
+        public string NativeDeviceId { get; set; } = "";
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool Native => SourceMode is "Player" or "Tab";
         public bool HostPlaysLocally { get; set; } = false;
         public string CaptureDeviceId { get; set; } = "";
         public string OutputDeviceId { get; set; } = "";
@@ -102,6 +107,7 @@ namespace DualSync.Gui
         public double LocalHeadroomMs = double.NaN;
         public double HeadroomMs = double.NaN;
         public bool PlaysLocally;
+        public DualSync.Core.NativeStatus Native;
         public string OutputDevice = "";
         public string OutputLatency = "";
         public long LocalLost, LocalLate, LocalUnderruns;
@@ -123,7 +129,7 @@ namespace DualSync.Gui
         public bool ClockLocked;
         public double OffsetMs, RttMs, SyncErrorMs, SpeedPpm, AheadMs;
         public double HeadroomMs = double.NaN;
-        public int HostDelayMs;
+        public double HostDelayMs;
         public string Role = "";
         public string OutputLatency = "";
         public string AudioProblem = "";

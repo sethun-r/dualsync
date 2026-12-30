@@ -19,7 +19,7 @@ public static class RoomMeasurement
 
     // Runs off the UI thread. Only the synthetic sweep enters the normal
     // playback path. There is no file writer or network sink for mic samples.
-    public static async Task<AcousticProbe.Result> RunAsync(string input, string render, CancellationToken token)
+    public static async Task<AcousticProbe.Result> RunAsync(string input, string render, CancellationToken token, NativeBus? native = null)
     {
         using var devices = new MMDeviceEnumerator();
         using var device = string.IsNullOrEmpty(input) ?
@@ -54,18 +54,20 @@ public static class RoomMeasurement
         mic.RecordingStopped += (_, e) => done.TrySetException(e.Exception ?? new InvalidOperationException("The microphone stopped."));
         try
         {
-            using var sound = new AudioPlayer(new AcousticProbe(), 30, render);
+            using var sound = native == null ? new AudioPlayer(new AcousticProbe(), 30, render) : null;
             token.ThrowIfCancellationRequested();
             mic.StartRecording();
             try
             {
-                sound.Start();
-                if (sound.EndpointId != render) throw new InvalidOperationException("The playback device changed. Retry the test.");
+                if (native != null) native.Probe(true);
+                else sound!.Start();
+                if (sound != null && sound.EndpointId != render) throw new InvalidOperationException("The playback device changed. Retry the test.");
                 await done.Task.WaitAsync(TimeSpan.FromSeconds(12), token).ConfigureAwait(false);
             }
             catch (TimeoutException) { throw new InvalidOperationException("No steady microphone signal. Check Windows microphone permissions and retry."); }
             finally
             {
+                native?.Probe(false);
                 mic.DataAvailable -= Collect;
                 mic.StopRecording();
             }

@@ -78,8 +78,8 @@ static partial class Program
         H.Check(Enumerable.Range(0,end).All(k => PeerTelemetry.Read(wire.AsSpan(0,k)) == null), "legacy and truncated telemetry ignored");
         int port = FreePort();
         using var host = new HostStreamer(port) { SyncDelayMs = 90 };
-        var trims = new Dictionary<ulong,int> { [a] = -40, [b] = 15 };
-        int extra = SpeakerTiming.Cushion(trims.Values, true);
+        var trims = new Dictionary<ulong,double> { [a] = -40, [b] = 15 };
+        double extra = SpeakerTiming.Cushion(trims.Values, true);
         host.SetSpeakerOffsets(extra, trims);
         H.Check(extra == 40 && host.TargetFor(a) == 90 && host.TargetFor(b) == 145 && host.TargetFor(0) == 130, "delayed host adds the same cushion to every output");
         host.Start();

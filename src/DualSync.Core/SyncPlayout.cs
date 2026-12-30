@@ -46,8 +46,8 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
     bool _offsetValid;
     long _offsetUs;
 
-    volatile int _delayMs = 60;
-    volatile int _adjustMs;
+    volatile int _delayTenths = 600;
+    volatile int _adjustTenths;
     volatile ChannelMode _mode = ChannelMode.Stereo;
 
     bool _cursorOk;
@@ -55,13 +55,13 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
     long _checkedK;
     long _received, _lost, _late, _under, _hard;
     double _winMin = double.MaxValue, _headroom = double.NaN;
-    int _winFrames, _observedDelayMs;
+    int _winFrames, _observedDelayTenths;
     float[] _src = new float[(512 + 8) * 2];
 
     /// <summary>Total delay from capture to speaker, set by the host (milliseconds).</summary>
-    public int DelayMs { get => _delayMs; set => _delayMs = Math.Clamp(value, 0, 2000); }
+    public double DelayMs { get => _delayTenths / 10d; set => _delayTenths = (int)Math.Round(Math.Clamp(value, 0, 2000) * 10); }
     /// <summary>User calibration for this laptop. Positive = play later.</summary>
-    public int AdjustMs { get => _adjustMs; set => _adjustMs = Math.Clamp(value, -500, 500); }
+    public double AdjustMs { get => _adjustTenths / 10d; set => _adjustTenths = (int)Math.Round(Math.Clamp(value, -500, 500) * 10); }
     public ChannelMode Mode { get => _mode; set => _mode = value; }
 
     /// <summary>Tell the playout how this PC's clock relates to the host's (host minus client, microseconds).</summary>
@@ -165,13 +165,13 @@ public sealed class SyncPlayout : IPcmSource, IPacketSink
         {
             if (!_have || !_offsetValid) { dst[..(frames * 2)].Clear(); return; }
 
-            int delay = _delayMs + _adjustMs;
-            if (delay != _observedDelayMs)
+            int delay = _delayTenths + _adjustTenths;
+            if (delay != _observedDelayTenths)
             {
                 ClearHeadroom();
-                _observedDelayMs = delay;
+                _observedDelayTenths = delay;
             }
-            double hostUs = heardAtUs + _offsetUs - delay * 1000.0;
+            double hostUs = heardAtUs + _offsetUs - delay * 100.0;
             double target = (hostUs - _anchorUs) * FramesPerUs;
 
             if (!_cursorOk)

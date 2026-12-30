@@ -22,7 +22,7 @@ namespace DualSync.Gui
                 }
             }
             catch (Exception ex) { AppLog.Write("could not read settings, using defaults: " + ex.Message); }
-            return new AppSettings();
+            return new AppSettings { SourceMode = "Player" };
         }
 
         public static void Save(AppSettings s)
@@ -50,6 +50,8 @@ namespace DualSync.Gui
             if (s.LinkMode != "Cable" && s.LinkMode != "Wireless") s.LinkMode = "Auto";
             s.ClientAdjustMs = Math.Max(-300, Math.Min(300, s.ClientAdjustMs));
             s.MicrophoneId ??= "";
+            if (s.SourceMode is not ("Player" or "Tab" or "System")) s.SourceMode = "System";
+            s.NativeDeviceId ??= "";
             if (s.Drift is not ("Adaptive" or "Gentle" or "Responsive")) s.Drift = "Adaptive";
             s.DriftLimit = Math.Clamp(s.DriftLimit, 500, 4000);
             s.Profiles ??= new();

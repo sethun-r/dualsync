@@ -47,6 +47,10 @@ public sealed partial class MainForm
                     Change(o.GetProperty("key").GetString(), o.GetProperty("value"));
                     break;
                 case "devices": Devices(); break;
+                case "file": await ChooseFile(); break;
+                case "play": _engine.Native?.SetPlaying(o.GetProperty("value").GetBoolean()); break;
+                case "seek": _engine.Native?.Seek(o.GetProperty("value").GetDouble()); break;
+                case "browser": OpenBrowser(o.GetProperty("value").GetString()); break;
                 case "scan": await Scan(false); break;
                 case "start": await Start(o.GetProperty("host").GetString()?.Trim() ?? ""); break;
                 case "stop":
@@ -95,6 +99,20 @@ public sealed partial class MainForm
     {
         try
         {
+            var oldSettings = JsonSerializer.Deserialize<AppSettings>(
+                """{"HostPlaysLocally":true,"CaptureDeviceId":"cable","OutputDeviceId":"out","Profiles":[{"Key":"pair-old","Label":"Test","TrimMs":-5}]}""");
+            SettingsStore.Sanitize(oldSettings);
+            if (oldSettings.Native || !oldSettings.HostPlaysLocally || oldSettings.CaptureDeviceId != "cable" ||
+                oldSettings.OutputDeviceId != "out" || oldSettings.Profiles.Single().TrimMs != -5)
+                throw new InvalidOperationException("Existing Windows route or timing was lost.");
+            await Task.Run(async () =>
+            {
+                using var tab = new TabBridge(new TabQueue());
+                using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false });
+                foreach (string asset in new[] { "/", "/tab.js", "/pcm.js" })
+                    if (string.IsNullOrWhiteSpace(await http.GetStringAsync(tab.Origin + asset)))
+                        throw new InvalidOperationException("Missing packaged browser resource.");
+            });
             foreach (int width in new[] { 1140, 700 })
             {
                 ClientSize = new System.Drawing.Size(width, 700);
@@ -111,7 +129,7 @@ public sealed partial class MainForm
                             if (section.hidden || !section.offsetWidth || main.scrollWidth > main.clientWidth + 2) return false;
                         }
                         nav[0].click();
-                        const saved = state;
+                        const saved = state, oldConfig = config;
                         const warning = document.getElementById('audioWarning');
                         try {
                             const host = {clients:[], playsLocally:true, localHeadroomMs:18, syncDelayMs:164,
@@ -127,10 +145,22 @@ public sealed partial class MainForm
                                 !document.getElementById('liveDetails').textContent.includes('Host headroom')) return false;
                             host.bufferLimited = false;
                             render();
-                            return warning.hidden && document.getElementById('badge').textContent === 'On air';
+                            if (!warning.hidden || $('badge').textContent !== 'On air') return false;
+                            config = {...oldConfig, lastMode:'Host',sourceMode:'Player',testSignal:'Off'};
+                            host.native = {name:'fixture.wav',playing:true,position:31,duration:60};
+                            settings();
+                            if ($('fileDeck').hidden || !$('tabDeck').hidden || $('play').disabled ||
+                                $('play').textContent !== 'Pause' || $('time').textContent !== '0:31 / 1:00' ||
+                                !$('systemPath').hidden || $('nativePath').hidden) return false;
+                            config.sourceMode = 'Tab';
+                            host.native = {tabActive:true,bufferedMs:42};
+                            settings();
+                            return !$('tabDeck').hidden && $('fileDeck').hidden &&
+                                $('tabStatus').textContent.includes('42 ms') && $('headline').textContent === 'Sharing tab';
                         } finally {
                             state = saved;
-                            render();
+                            config = oldConfig;
+                            settings();
                         }
                     })()
                     """);
@@ -180,7 +210,10 @@ public sealed partial class MainForm
             case "jitterBufferMs" when !running: s.JitterBufferMs = value.GetInt32(); break;
             case "deviceBufferMs" when !running: s.DeviceBufferMs = value.GetInt32(); break;
             case "syncEnabled" when !running: s.SyncEnabled = value.GetBoolean(); break;
+            case "rememberBuffer" when !running: s.RememberBuffer = value.GetBoolean(); break;
             case "autoDelay" when !running: s.AutoDelay = value.GetBoolean(); break;
+            case "sourceMode" when !running: s.SourceMode = value.GetString(); break;
+            case "nativeDeviceId" when !running: s.NativeDeviceId = value.GetString(); break;
             case "hostPlaysLocally" when !running: s.HostPlaysLocally = value.GetBoolean(); break;
             case "captureDeviceId" when !running: s.CaptureDeviceId = value.GetString(); break;
             case "outputDeviceId" when !running: s.OutputDeviceId = value.GetString(); break;
@@ -206,12 +239,12 @@ public sealed partial class MainForm
         if (action == "forget") profiles.RemoveAll(x => x.Key == key);
         else
         {
-            int trim = action == "undo" ? saved?.PreviousTrimMs ?? 0 : request.GetProperty("value").GetInt32();
-            trim = Math.Clamp(trim, -300, 300);
-            if (route != null && trim < route.TrimMs && (route.Peer == null || !_settings.HostPlaysLocally))
+            double trim = action == "undo" ? saved?.PreviousTrimMs ?? 0 : request.GetProperty("value").GetDouble();
+            trim = Math.Round(Math.Clamp(trim, -300, 300), 1);
+            if (route != null && trim < route.TrimMs && (route.Peer == null || !(_settings.Native || _settings.HostPlaysLocally)))
             {
-                int delay = route.Peer == null ? route.TargetMs - route.TrimMs : _engine.GetHostStatus().SyncDelayMs;
-                trim = Math.Max(trim, 10 - delay);
+                double delay = route.Peer == null ? route.TargetMs - route.TrimMs : _engine.GetHostStatus().SyncDelayMs;
+                trim = Math.Round(Math.Max(trim, 10 - delay), 1);
             }
             saved ??= new SpeakerProfile(key, route.Label, 0, DateTime.UtcNow);
             profiles.RemoveAll(x => x.Key == key);
@@ -259,9 +292,14 @@ public sealed partial class MainForm
             var s = _settings;
             if (s.LastMode == "Host")
             {
-                if (s.HostPlaysLocally && (s.OutputDeviceId == "" || s.CaptureDeviceId == ""))
+                if (!s.Native && s.HostPlaysLocally && (s.OutputDeviceId == "" || s.CaptureDeviceId == ""))
                     throw new InvalidOperationException("Select the virtual cable and your physical speakers in Routing first.");
                 await Task.Run(() => _engine.StartHost(s, s.TestSignal != "Off"));
+                if (s.SourceMode == "Player" && s.TestSignal == "Off" && _mediaPath != null)
+                {
+                    try { await LoadTrack(_mediaPath); }
+                    catch { _mediaPath = null; await Task.Run(_engine.Stop); throw; }
+                }
             }
             else
             {
