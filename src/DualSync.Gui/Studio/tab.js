@@ -18,7 +18,7 @@ if(!/^[0-9A-F]{64}$/.test(key)){
 }else{
   socket=new WebSocket('ws://'+location.host+'/pcm','dual.'+key);
   socket.onopen=()=>end(ready);
-  socket.onclose=()=>end('Disconnected. Start sharing in DualSync and open a new browser page.');
+  socket.onclose=()=>end('Disconnected. Close any other DualSync browser page, then reopen from a running Browser tab session.');
 }
 action.onclick=async()=>{
   if(stream){end('Sharing stopped. The original tab now plays normally.');return;}

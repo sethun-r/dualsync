@@ -81,6 +81,51 @@ public sealed partial class Engine
         return routes.Select(r => r with { TargetMs = host.TargetFor(r.Peer.Speaker) }).ToList();
     }
 
+    readonly BufferLearning _learning = new();
+
+    // Called on the settings-owning UI thread once a second, including in tray mode.
+    internal bool Learn(AppSettings s, List<SpeakerRoute> routes, LinkStatus link)
+    {
+        if (!s.RememberBuffer || !s.AutoDelay || !s.Native || _toneMode) return false;
+        if (_measuring || _bus == null || routes.Count != 1 || _host?.ClientCount != 1 || AudioProblem.Length != 0)
+        {
+            _learning.Clear();
+            return false;
+        }
+        var route = routes[0];
+        var source = _bus.Status;
+        int selected = LinkProfile.Delay(s, link);
+        var profile = s.Profiles.Find(p => p.Key == route.Key);
+        int delay;
+        lock (_gate)
+        {
+            if (_tuner == null || _hostPo == null || _host == null) return false;
+            var local = _hostPo.GetStats();
+            double spare = Math.Min(local.HeadroomMs, route.HeadroomMs);
+            long loss = local.Late + local.Lost + local.Underruns + route.Late + route.Lost +
+                route.Peer.Underruns + source.Dropouts;
+            bool settled = route.Peer.Locked && route.Peer.TargetMs == route.TargetMs &&
+                Math.Abs(route.Peer.ErrorMs) < 1 && Math.Abs(local.ErrorMs) < 1;
+            delay = _tuner.DelayMs;
+            var decision = _learning.Observe(route.Key, selected, delay, spare, loss,
+                source.Playing || source.TabActive, settled);
+            if (decision.Restore && profile?.SelectedMs == selected && profile.LearnedMs is int learned &&
+                _tuner.Restore(learned, spare))
+            {
+                _host.SyncDelayMs = learned;
+                _hostPo.DelayMs = learned;
+                AppLog.Write($"Restored stable buffer of {learned} ms for this speaker pair.");
+            }
+            if (!decision.Save || (profile?.LearnedMs == delay && profile.SelectedMs == selected)) return false;
+        }
+        profile ??= new SpeakerProfile(route.Key, route.Label, route.TrimMs, DateTime.UtcNow);
+        s.Profiles.RemoveAll(p => p.Key == route.Key);
+        s.Profiles.Add(profile with { LearnedMs = delay, SelectedMs = selected, UpdatedUtc = DateTime.UtcNow });
+        SettingsStore.Save(s);
+        AppLog.Write($"Saved stable buffer of {delay} ms for this speaker pair.");
+        return true;
+    }
+
     public string TestBlocker(List<SpeakerRoute> routes)
     {
         if (!_running || _mode != AppMode.Host || (_capture == null && _bus == null)) return "Start sharing on the host to measure both speakers.";

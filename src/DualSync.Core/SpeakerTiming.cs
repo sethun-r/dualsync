@@ -7,7 +7,8 @@ namespace DualSync.Core;
 public enum DriftMode { Adaptive, Gentle, Responsive }
 
 public sealed record SpeakerProfile(string Key, string Label, double TrimMs, DateTime UpdatedUtc,
-    double? LastGapMs = null, int Pairs = 0, double? PreviousTrimMs = null);
+    double? LastGapMs = null, int Pairs = 0, double? PreviousTrimMs = null,
+    int? LearnedMs = null, int? SelectedMs = null);
 
 public static class SpeakerTiming
 {

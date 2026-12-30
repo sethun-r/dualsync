@@ -339,6 +339,7 @@ namespace DualSync.Gui
             bool was = _running;
             _running = false;
             _routeSignature = "";
+            _learning.Clear();
             var watcher = _watcher; _watcher = null;
             var capture = _capture; _capture = null;
             var tone = _tone; _tone = null;

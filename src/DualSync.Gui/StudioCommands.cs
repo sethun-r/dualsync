@@ -99,6 +99,20 @@ public sealed partial class MainForm
     {
         try
         {
+            var oldSettings = JsonSerializer.Deserialize<AppSettings>(
+                """{"HostPlaysLocally":true,"CaptureDeviceId":"cable","OutputDeviceId":"out","Profiles":[{"Key":"pair-old","Label":"Test","TrimMs":-5}]}""");
+            SettingsStore.Sanitize(oldSettings);
+            if (oldSettings.Native || !oldSettings.HostPlaysLocally || oldSettings.CaptureDeviceId != "cable" ||
+                oldSettings.OutputDeviceId != "out" || oldSettings.Profiles.Single().TrimMs != -5)
+                throw new InvalidOperationException("Existing Windows route or timing was lost.");
+            await Task.Run(async () =>
+            {
+                using var tab = new TabBridge(new TabQueue());
+                using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false });
+                foreach (string asset in new[] { "/", "/tab.js", "/pcm.js" })
+                    if (string.IsNullOrWhiteSpace(await http.GetStringAsync(tab.Origin + asset)))
+                        throw new InvalidOperationException("Missing packaged browser resource.");
+            });
             foreach (int width in new[] { 1140, 700 })
             {
                 ClientSize = new System.Drawing.Size(width, 700);
@@ -196,6 +210,7 @@ public sealed partial class MainForm
             case "jitterBufferMs" when !running: s.JitterBufferMs = value.GetInt32(); break;
             case "deviceBufferMs" when !running: s.DeviceBufferMs = value.GetInt32(); break;
             case "syncEnabled" when !running: s.SyncEnabled = value.GetBoolean(); break;
+            case "rememberBuffer" when !running: s.RememberBuffer = value.GetBoolean(); break;
             case "autoDelay" when !running: s.AutoDelay = value.GetBoolean(); break;
             case "sourceMode" when !running: s.SourceMode = value.GetString(); break;
             case "nativeDeviceId" when !running: s.NativeDeviceId = value.GetString(); break;

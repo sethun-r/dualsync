@@ -191,6 +191,7 @@ public sealed partial class MainForm : Form
         bool running = _engine.IsRunning;
         bool sharing = running && _engine.Mode == AppMode.Host;
         var routes = _engine.Routes(_settings);
+        if (sharing && _ticks % 8 == 1 && _engine.Learn(_settings, routes, _link)) Config();
         var receiver = running && !sharing ? _engine.GetClientStatus() : null;
         if (!Visible || WindowState == FormWindowState.Minimized) return;
         HostStatus host = sharing ? _engine.GetHostStatus() : null;

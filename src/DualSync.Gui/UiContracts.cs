@@ -26,6 +26,7 @@ namespace DualSync.Gui
         // synchronization
         public bool SyncEnabled { get; set; } = true;
         public bool AutoDelay { get; set; } = true;
+        public bool RememberBuffer { get; set; }
         public bool AutoConnectCable { get; set; } = true;
         public string LinkMode { get; set; } = "Auto";          // Auto | Cable | Wireless
         public int SyncDelayCableMs { get; set; } = 40;

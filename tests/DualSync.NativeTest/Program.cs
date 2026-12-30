@@ -50,11 +50,13 @@ Check(await Denied(bridge.Origin, "wrong") && await Denied("https://example.inva
 if (args.Contains("--skip-browser")) return;
 
 // Fresh browser profile. Only our randomly titled synthetic audio tab can be selected.
+bool edge = args.Contains("--edge");
+string browserName = edge ? "Edge" : "Chrome";
 using var pw = await Playwright.CreateAsync();
 string title = "DualSyncFixture" + Guid.NewGuid().ToString("N");
 await using var browser = await pw.Chromium.LaunchAsync(new()
 {
-    Headless = true, Channel = "chrome",
+    Headless = true, Channel = edge ? "msedge" : "chrome",
     IgnoreDefaultArgs = new[] { "--mute-audio" },
     Args = new[] { "--auto-select-tab-capture-source-by-title=" + title, "--autoplay-policy=no-user-gesture-required" }
 });
@@ -89,7 +91,7 @@ try
     }
     Console.WriteLine("Browser status " + await status.InnerTextAsync());
     Check(heard && queue.Status.Active && (await action.InnerTextAsync()).Contains("Stop"),
-        "Chrome tab capture, local suppression setting, AudioWorklet and PCM transport");
+        $"{browserName} tab capture, local suppression setting, AudioWorklet and PCM transport");
     await action.ClickAsync();
     Check(SpinWait.SpinUntil(() => !queue.Status.Active, 3000) && queue.Status.Buffered == 0,
         "tab stop releases the stream and flushes queued audio");

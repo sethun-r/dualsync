@@ -153,6 +153,7 @@ function settings(){
   all('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===config.lastMode);b.setAttribute('aria-pressed',b.dataset.mode===config.lastMode);});
   all('[data-host]').forEach(n=>n.hidden=!host);
   all('[data-client]').forEach(n=>n.hidden=host);
+  $('remember').hidden=!nativeMode()||!config.autoDelay;
   $('systemPath').hidden=nativeMode();$('nativePath').hidden=!nativeMode();
   $('delayed').hidden=!config.hostPlaysLocally;$('directInfo').hidden=config.hostPlaysLocally;
   $('channelInfo').textContent=nativeMode()||config.hostPlaysLocally?'Left pairs with right. A receiver can override its side.':'Direct mode sends the opposite side to the receiver. Use Windows balance for this laptop.';
@@ -208,6 +209,7 @@ function renderSaved(){
     const desc=el('strong',item.label);desc.title=item.label;
     const path=item.key.startsWith('pair')?(item.key.includes('native')?'Native host':item.key.includes('buffered')?'Delayed host':'Direct host')+(item.key.endsWith('cable')?' · Ethernet':' · Wi-Fi / router'):'Receiver output';
     left.append(desc,el('small',path+' · '+new Date(item.updatedUtc).toLocaleDateString()));
+    if(Number.isFinite(item.learnedMs))left.append(el('small','Stable delay · '+item.learnedMs+' ms at a '+item.selectedMs+' ms starting delay'));
     if(Number.isFinite(item.lastGapMs))left.append(el('small','Last test before correction · '+signed(item.lastGapMs)+' ms · '+item.pairs+' pairs'));
     const number=el('input');number.type='number';number.min=-300;number.max=300;number.step=0.1;number.value=item.trimMs;
     number.setAttribute('aria-label','Offset in milliseconds for '+item.label);

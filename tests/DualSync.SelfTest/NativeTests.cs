@@ -39,6 +39,19 @@ static partial class Program
     static void TestNative()
     {
         H.Section("Native playout and fractional speaker timing");
+        var history = new BufferLearning();
+        H.Check(history.Observe("pair", 100, 100, 70, 0, false, true).Restore &&
+            !history.Observe("pair", 100, 100, 70, 0, false, true).Restore, "only one restore attempt during pre-roll");
+        bool saved = false;
+        for (int i = 0; i < 30; i++) saved |= history.Observe("pair", 100, 50, 14, 0, true, true).Save;
+        for (int i = 0; i < 30; i++) saved |= history.Observe("pair", 100, 50, 14, 1, true, true).Save;
+        H.Check(!saved && history.Observe("pair", 100, 50, 14, 1, true, true).Save,
+            "learning requires a fresh 30 seconds after packet loss");
+        H.Check(!history.Observe("new", 100, 50, 15, 0, true, true).Restore &&
+            !history.Observe("new", 100, 50, 15, 0, false, true).Restore, "no mid-playback or pause-time restore");
+        var adaptive = new DelayTuner(100);
+        H.Check(!adaptive.Restore(50, 40) && !adaptive.Restore(190, 140) && adaptive.Restore(50, 70) &&
+            adaptive.DelayMs == 50 && adaptive.CeilingMs == 164, "learned delay respects live headroom and the original ceiling");
         int port = FreePort();
         using var host = new HostStreamer(port) { SyncDelayMs = 60 };
         using var bus = new NativeBus(host, false);
