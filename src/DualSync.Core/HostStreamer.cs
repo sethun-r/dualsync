@@ -41,17 +41,17 @@ public sealed class HostStreamer : IDisposable
     volatile int _syncDelayMs = 60;
     volatile byte _clientRole;
     volatile ProbeDelay? _probeDelay;
-    sealed record Offsets(int Cushion, IReadOnlyDictionary<ulong,int> Speakers);
-    volatile Offsets _offsets = new(0, new Dictionary<ulong,int>());
+    sealed record Offsets(double Cushion, IReadOnlyDictionary<ulong,double> Speakers);
+    volatile Offsets _offsets = new(0, new Dictionary<ulong,double>());
 
-    public void SetSpeakerOffsets(int cushion, IReadOnlyDictionary<ulong,int> speakers) =>
-        _offsets = new(Math.Clamp(cushion, 0, 300), new Dictionary<ulong,int>(speakers));
+    public void SetSpeakerOffsets(double cushion, IReadOnlyDictionary<ulong,double> speakers) =>
+        _offsets = new(Math.Clamp(cushion, 0, 300), new Dictionary<ulong,double>(speakers));
 
-    public int TargetFor(ulong speaker)
+    public double TargetFor(ulong speaker)
     {
         var offsets = _offsets;
-        int trim = Math.Clamp(offsets.Speakers.GetValueOrDefault(speaker), -300, 300);
-        return Math.Clamp(_syncDelayMs + offsets.Cushion + trim, 10, 2000);
+        double trim = Math.Clamp(offsets.Speakers.GetValueOrDefault(speaker), -300, 300);
+        return Math.Round(Math.Clamp(_syncDelayMs + offsets.Cushion + trim, 10, 2000), 1);
     }
 
     public void SetProbeDelay(bool enabled) => _probeDelay = enabled ? new ProbeDelay() : null;
@@ -335,7 +335,8 @@ public sealed class HostStreamer : IDisposable
                 if (Protocol.TryParseHelloReport(d, out var hr, out var rl, out var rls)) { c.Headroom = hr; c.Late = rl; c.Lost = rls; c.ReportUs = now; }
                 if (isNew) _targets = _clients.Values.Select(x => new Target(x.Endpoint, x.Via)).ToArray();
             }
-            var info = new HelloAckInfo(_streamId, Protocol.SampleRate, Protocol.Channels, 16, (ushort)_packetFrames, now, (ushort)TargetFor(telemetry?.Speaker ?? 0), _clientRole);
+            int targetTenths = (int)Math.Round(TargetFor(telemetry?.Speaker ?? 0) * 10);
+            var info = new HelloAckInfo(_streamId, Protocol.SampleRate, Protocol.Channels, 16, (ushort)_packetFrames, now, (ushort)(targetTenths / 10), _clientRole, (byte)(targetTenths % 10));
             int len = Protocol.WriteHelloAck(ackBuf, info);
             try { via.SendTo(ackBuf, 0, len, SocketFlags.None, from); } catch (SocketException) { }
             if (isNew) ClientConnected?.Invoke($"{name} ({Net.Format(from)})");

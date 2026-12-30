@@ -32,6 +32,7 @@ public sealed partial class MainForm : Form
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, IncludeFields = true,
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
+    string _mediaPath;
     bool _busy, _exiting, _ready, _hidden, _initialized, _scanning;
     int _ticks;
     System.Threading.CancellationTokenSource _measurement;
@@ -136,7 +137,7 @@ public sealed partial class MainForm : Form
             if (_checkUi) AppLog.Write("Opening local dashboard document");
             browser.Navigate(Dashboard);
             _timer.Start();
-            if (_settings.AutoStart && (_settings.LastMode == "Host" || _settings.ManualHost != ""))
+            if (_settings.AutoStart && (_settings.LastMode == "Host" ? !_settings.Native : _settings.ManualHost != ""))
                 await Start(_settings.ManualHost);
         }
         catch (Exception ex)
@@ -196,6 +197,7 @@ public sealed partial class MainForm : Form
         Send("state", new
         {
             running, sharing, host, receiver, routes, link = _link, addresses = _addresses,
+            trackName = Path.GetFileName(_mediaPath) ?? "",
             cable = LinkProfile.IsCable(_settings, _link), cushion = _engine.HostCushion,
             measuring = _measurement != null, blocker = _engine.TestBlocker(routes)
         });

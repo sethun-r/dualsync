@@ -34,6 +34,7 @@ static partial class Program
         if (skipAdapters) H.Info("Skipping two live adapter enumeration checks in a restricted environment.");
         TestCalibration();
         TestSpeakers();
+        TestNative();
         TestDelayTuner();
         TestBufferRecovery();
         TestEndpointRecovery();

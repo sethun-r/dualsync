@@ -62,7 +62,7 @@ public sealed class ClientReceiver : IDisposable
     public ClockSync Clock { get; } = new();
     /// <summary>Channel mode the host suggests for this client (complement of the host's own).</summary>
     public ChannelMode HostSuggestedRole { get; private set; }
-    public int HostSyncDelayMs { get; private set; }
+    public double HostSyncDelayMs { get; private set; }
 
     public bool IsConnected => _clock() - Interlocked.Read(ref _lastRxUs) < 3_000_000;
 
@@ -170,7 +170,7 @@ public sealed class ClientReceiver : IDisposable
                     if (!Protocol.TryParseAudio(span, out var h, out var payload)) { lock (this) _bad++; break; }
                     Interlocked.Exchange(ref _lastRxUs, now);
                     Protocol.ReadPcm(payload, pcm);
-                    _sink.Push(h, pcm);
+                    _sink.Push(h, pcm.AsSpan(0, h.Frames * h.Channels));
                     OnAudioStats(h, n, now);
                     break;
 
@@ -180,8 +180,8 @@ public sealed class ClientReceiver : IDisposable
                         Interlocked.Exchange(ref _lastRxUs, now);
                         HostInfo = ack;
                         HostSuggestedRole = (ChannelMode)ack.ClientRole;
-                        HostSyncDelayMs = ack.SyncDelayMs;
-                        if (_sync != null && ack.SyncDelayMs > 0) _sync.DelayMs = ack.SyncDelayMs;
+                        HostSyncDelayMs = ack.SyncDelayMs + ack.Fraction / 10d;
+                        if (_sync != null && ack.SyncDelayMs > 0) _sync.DelayMs = HostSyncDelayMs;
                         LastError = (ack.SampleRate != Protocol.SampleRate || ack.Channels != Protocol.Channels)
                             ? $"Unsupported stream format {ack.SampleRate} Hz / {ack.Channels} ch" : null;
                     }

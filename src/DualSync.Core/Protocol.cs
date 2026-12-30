@@ -24,7 +24,7 @@ public enum ChannelMode : byte { Stereo = 0, Left = 1, Right = 2, Mono = 3 }
 
 public readonly record struct HelloAckInfo(
     uint StreamId, uint SampleRate, byte Channels, byte BitsPerSample, ushort PacketFrames, long HostTimeUs,
-    ushort SyncDelayMs = 0, byte ClientRole = 0);
+    ushort SyncDelayMs = 0, byte ClientRole = 0, byte Fraction = 0);
 
 /// <summary>Monotonic microsecond clock. Each machine has its own epoch; Stage 2 estimates the offset between them.</summary>
 public static class MonoClock
@@ -38,7 +38,7 @@ public static class MonoClock
 ///   common header (4 B): magic 'D''S' (u16) | version (u8) | type (u8)
 ///   Audio (32 B header + PCM): streamId u32 | seq u32 | frameIndex u64 | hostTimeUs i64 | frames u16 | channels u8 | flags u8 | int16 PCM
 ///   Hello: clientId u32 | nameLen u8 | name (UTF-8, max 32) | headroomMs i16 | late u32 | lost u32
-///   HelloAck (28 B): streamId u32 | sampleRate u32 | channels u8 | bits u8 | packetFrames u16 | hostTimeUs i64 | syncDelayMs u16 | suggestedClientRole u8 | 0
+///   HelloAck (28 B): streamId u32 | sampleRate u32 | channels u8 | bits u8 | packetFrames u16 | hostTimeUs i64 | syncDelayMs u16 | suggestedClientRole u8 | fractionalDelayTenths u8
 ///   Ping (16 B): seq u32 | t1 i64 (client clock)      Pong (32 B): seq u32 | t1 i64 | t2 i64 (host rx time) | t3 i64 (host tx time)
 ///   Bye: clientId u32
 ///   Discover: nonce u32
@@ -179,14 +179,14 @@ public static class Protocol
         BinaryPrimitives.WriteInt64LittleEndian(d[16..], a.HostTimeUs);
         BinaryPrimitives.WriteUInt16LittleEndian(d[24..], a.SyncDelayMs);
         d[26] = a.ClientRole;
-        d[27] = 0;
+        d[27] = a.Fraction; // tenths of a millisecond, reserved as zero by v2
         return HelloAckSize;
     }
 
     public static bool TryParseHelloAck(ReadOnlySpan<byte> d, out HelloAckInfo a)
     {
         a = default;
-        if (d.Length < HelloAckSize || !TryGetType(d, out var t) || t != PacketType.HelloAck) return false;
+        if (d.Length < HelloAckSize || !TryGetType(d, out var t) || t != PacketType.HelloAck || d[27] > 9) return false;
         a = new HelloAckInfo(
             BinaryPrimitives.ReadUInt32LittleEndian(d[4..]),
             BinaryPrimitives.ReadUInt32LittleEndian(d[8..]),
@@ -194,7 +194,7 @@ public static class Protocol
             BinaryPrimitives.ReadUInt16LittleEndian(d[14..]),
             BinaryPrimitives.ReadInt64LittleEndian(d[16..]),
             BinaryPrimitives.ReadUInt16LittleEndian(d[24..]),
-            d[26]);
+            d[26], d[27]);
         return true;
     }
 

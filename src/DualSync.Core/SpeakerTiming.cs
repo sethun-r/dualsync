@@ -6,8 +6,8 @@ namespace DualSync.Core;
 
 public enum DriftMode { Adaptive, Gentle, Responsive }
 
-public sealed record SpeakerProfile(string Key, string Label, int TrimMs, DateTime UpdatedUtc,
-    double? LastGapMs = null, int Pairs = 0, int? PreviousTrimMs = null);
+public sealed record SpeakerProfile(string Key, string Label, double TrimMs, DateTime UpdatedUtc,
+    double? LastGapMs = null, int Pairs = 0, double? PreviousTrimMs = null);
 
 public static class SpeakerTiming
 {
@@ -22,20 +22,20 @@ public static class SpeakerTiming
 
     // Signed trim is relative to the host. Delay the faster path. With no
     // delayed host path the client can only advance into its unused buffer.
-    public static int Cushion(IEnumerable<int> trims, bool local) =>
+    public static double Cushion(IEnumerable<double> trims, bool local) =>
         local ? Math.Max(0, -trims.DefaultIfEmpty(0).Min()) : 0;
 
-    public static int Correct(int current, double gap, bool local, double headroom, int delay)
+    public static double Correct(double current, double gap, bool local, double headroom, int delay)
     {
         if (!double.IsFinite(gap) || Math.Abs(gap) > AcousticProbe.MaxGapMs)
             throw new ArgumentOutOfRangeException(nameof(gap));
-        int trim = current - (int)Math.Round(gap, MidpointRounding.AwayFromZero);
+        double trim = Math.Round(current - gap, 1, MidpointRounding.AwayFromZero);
         if (!local && trim < current)
         {
             int safe = double.IsFinite(headroom) ? (int)Math.Clamp(Math.Floor(headroom - 10), 0, 600) : 0;
             trim = Math.Max(trim, Math.Max(current - safe, 10 - delay));
         }
-        return Math.Clamp(trim, -300, 300);
+        return Math.Round(Math.Clamp(trim, -300, 300), 1);
     }
 
     // Feedback gain is low near lock, increases for persistent displacement

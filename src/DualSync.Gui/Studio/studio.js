@@ -4,6 +4,7 @@ const all = selector => Array.from(document.querySelectorAll(selector));
 const bridge = window.chrome.webview;
 const send = (type, data = {}) => bridge.postMessage({type,...data});
 const icons = {
+  pause:'M8 5v14M16 5v14',
   tiles:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   route:'M3 6h6m6 12h6 M6 3l3 3-3 3 M18 15l3 3-3 3 M9 6h5a4 4 0 0 1 0 8H8a4 4 0 0 0 0 8',
   mic:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M9 22h6',
@@ -83,12 +84,65 @@ all('[data-set]').forEach(n=>{
   };
   if(n.dataset.set==='volumePercent')n.oninput=()=>$('volume').textContent=n.value+'%';
 });
+const nativeMode=()=>config.sourceMode==='Player'||config.sourceMode==='Tab';
+const duration=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
+all('[data-source]').forEach(b=>b.onclick=()=>send('set',{key:'sourceMode',value:b.dataset.source}));
+all('[data-browser]').forEach(b=>b.onclick=()=>send('browser',{value:b.dataset.browser}));
+$('file').onclick=()=>send('file');
+$('play').onclick=()=>send('play',{value:!state.host?.native?.playing});
+let seeking=false;
+$('seek').oninput=()=>{
+  seeking=true;
+  $('time').textContent=duration(+$('seek').value)+' / '+duration(+$('seek').max);
+};
+$('seek').onchange=()=>{seeking=false;send('seek',{value:+$('seek').value});};
+$('seek').onblur=()=>seeking=false;
+function renderSource(run,h,locked){
+  const mode=config.sourceMode||'System', n=h?.native, test=config.testSignal&&config.testSignal!=='Off';
+  for(const b of all('[data-source]')){
+    b.classList.toggle('active',mode===b.dataset.source);
+    b.setAttribute('aria-pressed',mode===b.dataset.source);
+    b.disabled=busy||run;
+    b.title=run?'Stop sharing to switch sources.':'';
+  }
+  $('fileDeck').hidden=mode!=='Player'||!!test;
+  $('tabDeck').hidden=mode!=='Tab'||!!test;
+  let help;
+  if(test&&nativeMode()){
+    help=config.testSignal+' selected. In Routing, set Test signal to Off to use this source.';
+  }else if(mode==='Player'){
+    const name=n?.name||state.trackName;
+    $('track').textContent=name||'No file selected';$('track').title=name||'';
+    $('file').disabled=busy;
+    $('play').disabled=$('seek').disabled=busy||!run||!n?.name;
+    label($('play'),n?.playing?'pause':'play',n?.playing?'Pause':'Play');
+    if(!seeking){
+      $('seek').max=n?.duration||1;$('seek').value=n?.position||0;
+      $('time').textContent=duration(n?.position||0)+' / '+duration(n?.duration||0);
+    }
+    help=n?.error||(!run?'Open a file and start sharing. Both laptops buffer together without a virtual cable.':
+      !n?.name?'Choose a local audio file on this laptop.':!locked?'Wait for Clock locked on both laptops before playing.':
+      n.playing?'Pause or seek here to control both speakers.':'Press Play to start both speakers together.');
+  }else if(mode==='Tab'){
+    const live=n?.tabActive;
+    all('[data-browser]').forEach(b=>b.disabled=busy||!run||!!live);
+    $('tabStatus').textContent=live?'Tab live · '+n.bufferedMs+' ms buffered':'Share one tab';
+    help=live?'Use the original tab to pause or seek. Keep the DualSync browser page open.':
+      !run?'Start sharing, then open the browser that has your audio tab. No virtual cable needed.':
+      'Open Edge or Chrome here. Choose Share tab audio, then select another tab with audio enabled.';
+  }else{
+    help=config.hostPlaysLocally?'Delayed playback uses a separate capture device. Check both devices in Routing.':
+      'Shared Windows sound plays here first. Choose Audio file or Browser tab to delay both speakers without a virtual cable.';
+  }
+  $('sourceHelp').textContent=help;
+  $('sourceHelp').classList.toggle('issue',!!n?.error||!!test);
+}
 function renderOptions(){
   for(const sel of all('[data-set$="DeviceId"],[data-set="microphoneId"]')){
-    const key=sel.dataset.set, source=key==='microphoneId'?mics:devices;
-    const explicit=config.lastMode==='Host'&&config.hostPlaysLocally&&key!=='microphoneId';
+    const key=sel.dataset.set, source=key==='microphoneId'?mics:key==='nativeDeviceId'?devices.filter(d=>!d.isVirtual):devices;
+    const explicit=config.lastMode==='Host'&&!nativeMode()&&config.hostPlaysLocally&&['captureDeviceId','outputDeviceId'].includes(key);
     const def=source.find(x=>x.isDefault)?.name;
-    sel.replaceChildren(new Option(explicit?'Select device…':def?'Default · '+def:'Windows default',''));
+    sel.replaceChildren(new Option(explicit?'Select device…':key==='nativeDeviceId'?'Automatic · physical speakers':def?'Default · '+def:'Windows default',''));
     for(const d of source)sel.append(new Option(d.name,d.id));
     if(config[key]&&!source.some(d=>d.id===config[key]))sel.append(new Option('Unavailable · select a device',config[key]));
     sel.value=config[key]||'';
@@ -99,13 +153,14 @@ function settings(){
   all('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===config.lastMode);b.setAttribute('aria-pressed',b.dataset.mode===config.lastMode);});
   all('[data-host]').forEach(n=>n.hidden=!host);
   all('[data-client]').forEach(n=>n.hidden=host);
+  $('systemPath').hidden=nativeMode();$('nativePath').hidden=!nativeMode();
   $('delayed').hidden=!config.hostPlaysLocally;$('directInfo').hidden=config.hostPlaysLocally;
-  $('channelInfo').textContent=config.hostPlaysLocally?'Left pairs with right. A receiver can override its side.':'Direct mode sends the opposite side to the receiver. Use Windows balance for this laptop.';
+  $('channelInfo').textContent=nativeMode()||config.hostPlaysLocally?'Left pairs with right. A receiver can override its side.':'Direct mode sends the opposite side to the receiver. Use Windows balance for this laptop.';
   $('volume').textContent=config.volumePercent+'%';
   $('routingTitle').textContent=host?'Host audio path':'Receiver audio path';
-  label($('pathStart'),'laptop',host?'Windows audio':'Host');
-  label($('pathMiddle'),'wave',host&&config.hostPlaysLocally?'Virtual cable':'DualSync');
-  label($('pathEnd'),'speakers',host?'Receivers':'Your speaker');
+  label($('pathStart'),'laptop',host?(config.sourceMode==='Player'?'Audio file':config.sourceMode==='Tab'?'Browser tab':'Windows audio'):'Host');
+  label($('pathMiddle'),'wave',host&&!nativeMode()&&config.hostPlaysLocally?'Capture':'DualSync');
+  label($('pathEnd'),'speakers',host?(nativeMode()?'Both speakers':'Receivers'):'Your speaker');
   if(!addressSet){$('address').value=config.manualHost||'';addressSet=true;}
   renderOptions();
   for(const n of all('[data-set]')){
@@ -132,11 +187,13 @@ function renderFound(){
 }
 function adjust(value){
   const r=active();if(!r||busy)return;
-  value=Math.max(-300,Math.min(300,Math.round(value)));
+  value=Math.max(-300,Math.min(300,Math.round(value*10)/10));
   pending={key:r.key,value,time:Date.now()};
   send('trim',{key:r.key,value});$('trim').value=value;$('offset').textContent=signed(value);
 }
 $('target').onchange=()=>{pending=null;points=[];render();};
+$('earlier').onclick=()=>adjust(+$('trim').value-.1);
+$('later').onclick=()=>adjust(+$('trim').value+.1);
 $('less').onclick=()=>adjust(+$('trim').value-1);
 $('more').onclick=()=>adjust(+$('trim').value+1);
 $('reset').onclick=()=>adjust(0);
@@ -149,10 +206,10 @@ function renderSaved(){
   for(const item of config.profiles){
     const row=el('div','','profile'),left=el('div','','grow');
     const desc=el('strong',item.label);desc.title=item.label;
-    const path=item.key.startsWith('pair')?(item.key.includes('buffered')?'Delayed host':'Direct host')+(item.key.endsWith('cable')?' · Ethernet':' · Wi-Fi / router'):'Receiver output';
+    const path=item.key.startsWith('pair')?(item.key.includes('native')?'Native host':item.key.includes('buffered')?'Delayed host':'Direct host')+(item.key.endsWith('cable')?' · Ethernet':' · Wi-Fi / router'):'Receiver output';
     left.append(desc,el('small',path+' · '+new Date(item.updatedUtc).toLocaleDateString()));
     if(Number.isFinite(item.lastGapMs))left.append(el('small','Last test before correction · '+signed(item.lastGapMs)+' ms · '+item.pairs+' pairs'));
-    const number=el('input');number.type='number';number.min=-300;number.max=300;number.step=1;number.value=item.trimMs;
+    const number=el('input');number.type='number';number.min=-300;number.max=300;number.step=0.1;number.value=item.trimMs;
     number.setAttribute('aria-label','Offset in milliseconds for '+item.label);
     number.onchange=()=>{if(number.checkValidity()) send('trim',{key:item.key,value:+number.value});else number.reportValidity();};
     const remove=el('button','Forget','bare');
@@ -227,7 +284,9 @@ function render(){
   const speed=locked?(host?peer.ratePpm:c.speedPpm):null;
   const head=run&&(!c||c.connected)?(r?.headroomMs??(h||c)?.headroomMs):null;
   const rtt=locked?(host?peer.rttMs:c.rttMs):null;
-  const activeDevice=devices.find(d=>host&&!config.hostPlaysLocally?d.isDefault:config.outputDeviceId?d.id===config.outputDeviceId:d.isDefault);
+  if(host)renderSource(run,h,locked);
+  const outputId=host?(nativeMode()?config.nativeDeviceId:config.hostPlaysLocally?config.outputDeviceId:''):config.outputDeviceId;
+  const activeDevice=devices.find(d=>outputId?d.id===outputId:d.isDefault&&(!host||!nativeMode()||!d.isVirtual));
   const device=h?.outputDevice||h?.device||c?.device||activeDevice?.name||'Windows default output';
 
   $('net').textContent=({DirectCable:'Ethernet',CablePending:'Connecting',WiredNetwork:'Wired LAN',WiFi:'Wi-Fi',None:'Offline'})[link.kind]||'Local network';
@@ -256,34 +315,38 @@ function render(){
   $('test').classList.toggle('stop',!!state.measuring);
   if(resultKey&&r?.key!==resultKey)$('result').hidden=true;
   $('target').hidden=routes.length<2;
-  for(const id of ['less','more','trim','reset','target'])$(id).disabled=!r||busy;
+  for(const id of ['earlier','later','less','more','trim','reset','target'])$(id).disabled=!r||busy;
   if(pending&&(pending.key!==r?.key||r?.trimMs===pending.value||Date.now()-pending.time>650))pending=null;
   if(!dragging&&!pending){$('trim').value=r?.trimMs||0;$('offset').textContent=signed(r?.trimMs||0);}
   $('less').disabled||=+$('trim').value<=-300;
   $('more').disabled||=+$('trim').value>=300;
+  $('earlier').disabled=$('less').disabled;$('later').disabled=$('more').disabled;
   $('reset').disabled||=+$('trim').value===0;
   $('badge').textContent=!run?'Standby':problem?'Retrying':locked?'Clock locked':h?'On air':c?.connected?'Connected':'Connecting';
   $('status').className='status'+(run?(!problem&&(locked||h)?' live':' wait'):'');
   $('headline').textContent=!run?host?'Ready to share':'Ready to listen':problem?'Audio interrupted':h?state.measuring?'Measuring gap':'Sharing audio':
     !c?.connected?'Finding host':c.playing?'Playing audio':'Syncing clocks';
+  if(h?.native&&run&&!problem&&!state.measuring&&config.testSignal==='Off')
+    $('headline').textContent=config.sourceMode==='Tab'?(h.native.tabActive?'Sharing tab':'Waiting for tab'):(h.native.playing?'Playing audio':h.native.name?'Ready to play':'Waiting for file');
   $('source').textContent=device;$('source').title=device;
-  $('channels').textContent=host?(config.hostPlaysLocally?config.hostRole:'Stereo'):(c?.role||config.clientRole||'Stereo');
+  $('channels').textContent=host?(nativeMode()||config.hostPlaysLocally?config.hostRole:'Stereo'):(c?.role||config.clientRole||'Stereo');
   $('localName').textContent='This laptop';$('localDetail').textContent=device;$('localDetail').title=device;
   $('localTag').textContent=host?'Host':'Receiver';
   $('connectionHelp').textContent=host?(run?'Host address  ·  '+(link.address||'See Routing')+'  /  UDP '+config.port:
-    'Start sharing, then select Receiver on the other laptop.'):(c?.error||'Play Windows audio from a host on the same network.');
+    'Start sharing, then select Receiver on the other laptop.'):(c?.error||'Play audio from a host on the same network.');
   peers(h,c);
-  if(r && !host && c?.hostDelayMs > 0 && r.targetMs !== c.hostDelayMs+r.trimMs)
+  if(r && !host && c?.hostDelayMs > 0 && Math.abs(r.targetMs-c.hostDelayMs-r.trimMs)>.01)
     $('connectionHelp').textContent='Trim limited by the current host delay. Increase the delay in Routing on the host.';
-  if(r && host && !h?.playsLocally && r.targetMs !== h?.syncDelayMs+r.trimMs)
+  if(r && host && !h?.playsLocally && Math.abs(r.targetMs-h?.syncDelayMs-r.trimMs)>.01)
     $('connectionHelp').textContent='Trim limited by direct playback. For more range, delay the host in Routing.';
   metric('rtt',rtt,1,rtt>30);metric('headroom',head,0,Number.isFinite(head)&&head<6);
   metric('error',err,2,Math.abs(err)>3);metric('speed',speed,0);
   $('session').hidden=!run;
   if(run){
     const jitter=host?peer?.jitterMs:c?.jitterMs;
-    const values=[['Target delay',number(r?.targetMs??h?.syncDelayMs??c?.hostDelayMs)+' ms'],['Jitter',number(jitter,2)+' ms'],
+    const values=[['Target delay',number(r?.targetMs??h?.syncDelayMs??c?.hostDelayMs,1)+' ms'],['Jitter',number(jitter,2)+' ms'],
       ['Late',number(r?.late||c?.late||0)],['Lost',number(r?.lost||c?.lost||0)],['Underruns',number(peer?.underruns??c?.underruns??h?.localUnderruns)]];
+    if(h?.native?.tabActive)values.push(['Tab buffer',h.native.bufferedMs+' ms'],['Tab dropouts',h.native.dropouts]);
     if(h?.playsLocally)values.push(['Host headroom',number(h.localHeadroomMs,0)+' ms']);
     if(h)values.push(['Host extra',state.cushion+' ms'],['Packets sent',h.packetsSent],['Bitrate',number(h.kbps)+' kb/s']);
     if(c)values.push(['Buffered',number(c.bufferedMs,1)+' ms'],['Clock offset',c.clockLocked?number(c.offsetMs,1)+' ms':'—'],['Resyncs',c.skips]);

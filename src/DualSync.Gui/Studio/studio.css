@@ -199,3 +199,27 @@ pre{background:#111316;border-radius:10px;padding:15px;white-space:pre-wrap;user
   #routeLink{font-size:0;gap:0}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.deck{padding:15px 22px 16px}
+.deckTop{justify-content:space-between;flex-wrap:wrap}
+.deckTop .segment{background:#101316}
+.deckTop button.active{color:var(--accent);background:#273320}
+.deckTop button.active:disabled{opacity:1}
+.deck .track{margin-top:14px}
+.deck .foot.issue{color:var(--amber)}
+#play{background:var(--soft);color:var(--accent);min-width:94px;border-color:#384932}
+#play:not(:disabled):hover{background:#30422a}
+#play svg{width:15px}
+#seek{flex:1;min-height:20px;padding:0;margin:0}
+.deck .timeline{flex-wrap:nowrap;gap:10px}
+#time{color:var(--sub);font-size:12px;white-space:nowrap}
+#tabStatus{font-weight:500;color:var(--purple)}
+@media(max-width:765px){
+  .deck{padding:14px}
+  .deck .track{gap:9px}
+  .deck .track button{min-width:0;padding:0 10px}
+  .deckTop .segment button{padding-inline:9px}
+}
+@media(max-width:555px){
+  .deck .track .grow{flex:1 1 100%;order:-1}
+  .deckTop .segment{flex-wrap:wrap}
+}

@@ -26,6 +26,10 @@ namespace DualSync.Gui
         volatile LoopbackCapture _capture;
         volatile ToneGenerator _tone;
         volatile AudioPlayer _testPlayer;
+        volatile NativeBus _bus;
+        volatile TabBridge _bridge;
+        internal NativeBus Native => _bus;
+        internal string BrowserUrl => _bridge?.LaunchUrl;
         /// <summary>Test hook: use the in-process generator instead of a real sound device (lets the engine run without audio hardware).</summary>
         public static bool UseInternalTestGenerator;
         volatile DefaultDeviceWatcher _watcher;
@@ -129,12 +133,11 @@ namespace DualSync.Gui
                 try
                 {
                     string captureId = "";
-                    if (s.HostPlaysLocally)
+                    bool local = s.Native || s.HostPlaysLocally;
+                    if (local)
                     {
-                        // Cable mode: this PC's apps play into a virtual cable; DualSync captures the cable and plays it on the real
-                        // speakers after the same delay the clients use. Capturing and playing on the SAME device would feed back.
-                        captureId = ResolveId(s.CaptureDeviceId);
-                        string outId = ResolveId(s.OutputDeviceId);
+                        if (!s.Native) captureId = ResolveId(s.CaptureDeviceId);
+                        string outId = s.Native ? NativeOutput(s.NativeDeviceId) : ResolveId(s.OutputDeviceId);
                         if (captureId == outId)
                             throw new InvalidOperationException("Capture and playback are the same device, which would create a feedback loop.\r\nChoose the virtual cable as the capture device and your real speakers as the playback device in Routing.");
                         var po = new SyncPlayout { DelayMs = delay, Mode = role };
@@ -149,7 +152,16 @@ namespace DualSync.Gui
                         AppLog.Write("host plays locally on '" + hp.DeviceName + "' as " + role + " (" + hp.LatencyText + ")");
                     }
 
-                    if (testTone && UseInternalTestGenerator)
+                    if (s.Native)
+                    {
+                        var bus = new NativeBus(host, s.SourceMode == "Tab",
+                            testTone ? new TestSignalSource(s.TestSignal == "Clicks") : null);
+                        _bus = bus;
+                        if (bus.Tab != null && !testTone) _bridge = new TabBridge(bus.Tab);
+                        bus.Start();
+                        AppLog.Write($"Native {s.SourceMode} on UDP {s.Port}, scheduled delay {delay} ms. Windows output unchanged.");
+                    }
+                    else if (testTone && UseInternalTestGenerator)
                     {
                         _tone = new ToneGenerator(host, 440, 0.25, s.TestSignal == "Clicks");
                         _tone.Start();
@@ -180,12 +192,12 @@ namespace DualSync.Gui
                         }
                     }
                     _running = true;
-                    _hostLocal = s.HostPlaysLocally;
+                    _hostLocal = local;
                     _autoDelay = s.AutoDelay;
                     if (s.AutoDelay)
                     {
                         // cable mode may go down to the true floor; in direct mode the user's calibrated delay is the floor (it may only be raised)
-                        _tuner = new DelayTuner(delay, s.HostPlaysLocally ? 12 : delay);
+                        _tuner = new DelayTuner(delay, local ? 12 : delay);
                         _tunerTimer = new System.Threading.Timer(_ => TunerTick(host), null, 1000, 1000);
                     }
                 }
@@ -206,6 +218,7 @@ namespace DualSync.Gui
                     var tuner = _tuner;
                     if (_host != host || tuner == null || _measuring || AudioProblem.Length != 0) return;
                     var reports = host.GetReports();
+                    if (_bus != null && (reports.Count == 0 || reports.Any(r => !double.IsFinite(r.HeadroomMs)))) return;
                     var local = _hostPo?.GetStats();
                     double localMs = local?.HeadroomMs ?? double.NaN;
                     double remoteMs = reports.Select(r => r.HeadroomMs).Where(double.IsFinite).DefaultIfEmpty(double.NaN).Min();
@@ -219,6 +232,16 @@ namespace DualSync.Gui
                 }
             }
             catch (Exception ex) { AppLog.Write("Delay adjustment failed. " + ex.Message); }
+        }
+
+        static string NativeOutput(string selected)
+        {
+            if (!string.IsNullOrEmpty(selected)) return ResolveId(selected);
+            var options = AudioDevices.ListRender().Where(x => !AudioDevices.LooksVirtual(x.Name)).ToList();
+            var device = options.FirstOrDefault(x => x.IsDefault);
+            if (device == null && options.Count == 1) device = options[0];
+            if (device == null) throw new InvalidOperationException("Choose the host speakers in Routing → Play on before sharing.");
+            return device.Id;
         }
 
         static string ResolveId(string id)
@@ -319,6 +342,8 @@ namespace DualSync.Gui
             var watcher = _watcher; _watcher = null;
             var capture = _capture; _capture = null;
             var tone = _tone; _tone = null;
+            var bus = _bus; _bus = null;
+            var bridge = _bridge; _bridge = null;
             var host = _host; _host = null;
             var rx = _rx; _rx = null;
             var player = _player; _player = null;
@@ -332,6 +357,8 @@ namespace DualSync.Gui
             try { if (watcher != null) watcher.Dispose(); } catch { }
             try { if (capture != null) capture.Dispose(); } catch { }
             try { if (tone != null) tone.Dispose(); } catch { }
+            try { bridge?.Dispose(); } catch (Exception ex) { AppLog.Write(ex.Message); }
+            try { bus?.Dispose(); } catch (Exception ex) { AppLog.Write(ex.Message); }
             try { if (host != null) host.Dispose(); } catch { }
             try { if (rx != null) rx.Dispose(); } catch { }
             try { if (player != null) player.Dispose(); } catch { }
@@ -407,8 +434,10 @@ namespace DualSync.Gui
             st.Running = _running;
             st.TestTone = _toneMode;
             var cap = _capture;
-            st.Device = cap != null ? cap.DeviceName : "Test generator";
-            st.Format = cap != null ? cap.FormatText : "";
+            var bus = _bus;
+            st.Native = bus?.Status;
+            st.Device = bus != null ? (bus.Tab == null ? "File player" : "Browser tab") : cap != null ? cap.DeviceName : "Test generator";
+            st.Format = bus != null ? "Native audio · 48 kHz stereo" : cap != null ? cap.FormatText : "";
             st.CaptureBufferMs = cap != null ? cap.CaptureBufferMs : 0;
             st.Peak = h.TakePeak();
             st.SyncDelayMs = h.SyncDelayMs;

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share tab audio · DualSync</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;color:#f4f6f8;background:#0e1013;font:16px/1.58 "Segoe UI",Arial,sans-serif}
+main{width:min(560px,94vw);padding:clamp(22px,5vw,48px);background:#171a1e;border-radius:24px;border:1px solid #2a2d32}
+header{display:flex;align-items:center;gap:12px;font-weight:650;font-size:21px}header svg{width:36px;color:#c0f781}
+h1{font-weight:600;font-size:clamp(27px,5vw,37px);line-height:1.15;letter-spacing:-1.2px;margin:30px 0 16px}
+p,ol{color:#b9bec5}ol{padding-left:20px}li{padding:3px 0}strong{color:#eef1f5}li::marker{color:#c0f781}
+#state{padding:14px 16px;border:1px solid #3c4852;border-radius:12px;background:#20252b;color:#e9eef5;font-size:14px;margin:26px 0 12px}
+button{background:#c0f781;border:none;border-radius:12px;padding:15px;color:#17210f;font:600 16px "Segoe UI",Arial;width:100%;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}button.live{background:#532b2f;color:#ffd0ce}
+small{display:block;color:#989fa9;margin-top:19px;font-size:13px}
+</style></head>
+<body><main><header><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4" aria-hidden="true"><path d="M3 15v6M10 8v20M18 3v30M26 10v16M33 15v6"/></svg>DualSync</header>
+<h1>Share a tab’s audio</h1>
+<ol><li>Open your music or video in another tab in this browser.</li><li>Choose <strong>Share tab audio</strong> below. Select the tab and enable <strong>Also share tab audio</strong>.</li><li>Keep this page open while listening. DualSync plays the audio on both laptops.</li></ol>
+<div id="state" role="status">Connecting to DualSync…</div><button disabled id="action">Share tab audio</button>
+<small>The browser asks for screen sharing to capture a tab. DualSync disables the video track and sends only sound to your connected receivers. Use a trusted private network.</small></main>
+<script src="/tab.js"></script></body></html>
